@@ -1,4 +1,11 @@
 name: ci
+# Build, test and package Battery Telemetry on GitHub-hosted runners.  Nothing here touches the user's PC.
+#   windows          native unit tests (MSVC host) + clippy + release build for the shipped target (x86_64-pc-windows-gnu)
+#                    + smoke + package (the zip is built from exactly these exes)
+#   windows-upgrade  installs the v2.3.0 baseline as a REAL Windows service, updates it with the package, then tests
+#                    Always-On recovery, SCM crash restart, intentional stop, holds, rollback, auto-rollback, tampering
+#   linux-e2e        the full e2e suite (real daemon binary vs mock Tuya plugs on loopback)
+#   publish          release/** branches only: pushes the tested zip to the `dist` branch + a GitHub Release
 on:
   push:
     branches: [main, dev, 'release/**']
@@ -12,6 +19,9 @@ jobs:
   windows:
     runs-on: windows-latest
     timeout-minutes: 60
+    outputs:
+      name: ${{ steps.pkg.outputs.name }}
+      sha: ${{ steps.pkg.outputs.sha }}
     steps:
       - name: Checkout (sha256 repo; actions/checkout cannot fetch it)
         shell: bash
@@ -23,64 +33,104 @@ jobs:
       - name: Toolchain
         shell: pwsh
         run: |
-          rustup show
           rustup target add x86_64-pc-windows-gnu
           rustup component add clippy
-          rustc -Vv | Tee-Object -FilePath toolchain.txt
-          cargo -V | Tee-Object -FilePath toolchain.txt -Append
-          Get-Command x86_64-w64-mingw32-gcc -ErrorAction SilentlyContinue | Format-List | Out-String | Tee-Object -FilePath toolchain.txt -Append
+          rustc -Vv; cargo -V
+          Get-Command x86_64-w64-mingw32-gcc -ErrorAction SilentlyContinue | Format-List Source
       - uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: win-${{ hashFiles('Cargo.lock') }}-v1
+          key: win-${{ hashFiles('Cargo.lock') }}-v2
       - name: Unit tests (native Windows, MSVC host)
         shell: pwsh
+        timeout-minutes: 15
         run: cargo test --no-fail-fast 2>&1 | Tee-Object -FilePath test-windows.txt; exit $LASTEXITCODE
       - name: Clippy
         shell: pwsh
         continue-on-error: true
-        run: cargo clippy --all-targets 2>&1 | Tee-Object -FilePath clippy.txt
+        run: cargo clippy --all-targets 2>&1 | Select-String -Pattern '^(warning|error)' | Group-Object | Sort-Object Count -Descending | Select-Object -First 25 | Format-Table Count, Name -AutoSize
       - name: Release build (x86_64-pc-windows-gnu, as shipped)
         shell: pwsh
+        timeout-minutes: 20
         run: |
-          cargo build --release --target x86_64-pc-windows-gnu 2>&1 | Tee-Object -FilePath build.txt
+          cargo build --release --target x86_64-pc-windows-gnu
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Get-ChildItem target/x86_64-pc-windows-gnu/release/*.exe | ForEach-Object { "{0}  {1}  {2}" -f (Get-FileHash $_ -Algorithm SHA256).Hash.ToLower(), $_.Length, $_.Name } | Tee-Object -FilePath build.txt -Append
-      - name: Smoke (version, check-config, explain)
+          Get-ChildItem target/x86_64-pc-windows-gnu/release/*.exe | ForEach-Object { "EXE {0}  {1}  {2}" -f (Get-FileHash $_ -Algorithm SHA256).Hash.ToLower(), $_.Length, $_.Name }
+      - name: Smoke
         shell: pwsh
         timeout-minutes: 3
         run: |
           $e = "target/x86_64-pc-windows-gnu/release/battery_telemetry.exe"
-          & $e --version 2>&1 | Tee-Object -FilePath smoke.txt
-          & $e check-config --config config.ini 2>&1 | Tee-Object -FilePath smoke.txt -Append
-          & $e explain BT-C204 2>&1 | Tee-Object -FilePath smoke.txt -Append
-          "exit $LASTEXITCODE" | Tee-Object -FilePath smoke.txt -Append
+          & $e --version; & $e check-config --config config.ini; & $e explain BT-S406 | Select-Object -First 3
+          & $e config migrate --dry-run --config config.ini
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Package
+        id: pkg
+        shell: pwsh
+        run: |
+          $sum = (Select-String -Path test-windows.txt -Pattern 'test result' | ForEach-Object { $_.Line.Trim() }) -join ' | '
+          ./scripts/package.ps1 -ExeDir target/x86_64-pc-windows-gnu/release -Out dist -TestSummary "windows unit: $sum"
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
-          name: windows-ci
-          path: |
-            toolchain.txt
-            test-windows.txt
-            clippy.txt
-            build.txt
-            smoke.txt
-            target/x86_64-pc-windows-gnu/release/battery_telemetry.exe
-            target/x86_64-pc-windows-gnu/release/battery_tray.exe
-  linux-e2e:
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
+          name: package
+          path: dist/*.zip
+  windows-upgrade:
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 60
     steps:
-      - name: Checkout (sha256 repo; actions/checkout cannot fetch it)
+      - name: Checkout (sha256 repo)
         shell: bash
         env: { TOKEN: "${{ github.token }}" }
         run: |
           git clone --depth 1 --branch "${GITHUB_REF_NAME}" "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" src_checkout
           shopt -s dotglob; mv src_checkout/* . ; rmdir src_checkout
-          git log -1 --format='%H %s'
+          git clone --depth 1 --branch baseline/v2.3.0 "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" /c/baseline
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            C:/baseline/target
+          key: baseline-v230-${{ hashFiles('Cargo.lock') }}-v1
+      - name: Build the v2.3.0 baseline (what is installed on the user's PC)
+        shell: pwsh
+        timeout-minutes: 20
+        run: |
+          rustup target add x86_64-pc-windows-gnu
+          cd C:/baseline; cargo build --release --target x86_64-pc-windows-gnu
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          New-Item -ItemType Directory -Force C:/old | Out-Null
+          Copy-Item target/x86_64-pc-windows-gnu/release/*.exe C:/old/
+      - uses: actions/download-artifact@v4
+        with: { name: package, path: pkgzip }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Mock-plug deps
+        run: pip install tinytuya==1.17.4 cryptography
+      - name: Upgrade / service / Always-On test under the real SCM
+        shell: pwsh
+        timeout-minutes: 35
+        run: |
+          Expand-Archive -Path (Get-ChildItem pkgzip/*.zip)[0].FullName -DestinationPath C:/pkg
+          $p = (Get-ChildItem C:/pkg -Directory)[0].FullName
+          ./tests/windows_upgrade_test.ps1 -OldDir C:/old -PkgDir $p -Repo (Get-Location).Path
+          $rc = $LASTEXITCODE
+          if (Test-Path windows_metrics.json) { Get-Content windows_metrics.json }
+          if (Test-Path C:/bt_data/logs/daemon.log) { Write-Host '--- daemon.log (tail)'; Get-Content C:/bt_data/logs/daemon.log -Tail 120 }
+          exit $rc
+  linux-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout (sha256 repo)
+        shell: bash
+        env: { TOKEN: "${{ github.token }}" }
+        run: |
+          git clone --depth 1 --branch "${GITHUB_REF_NAME}" "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" src_checkout
+          shopt -s dotglob; mv src_checkout/* . ; rmdir src_checkout
       - uses: actions/setup-python@v5
         with: { python-version: '3.12' }
       - uses: actions/cache@v4
@@ -89,25 +139,42 @@ jobs:
             ~/.cargo/registry
             target
           key: lin-${{ hashFiles('Cargo.lock') }}-v1
-      - name: Build debug + unit tests
-        run: cargo test --no-fail-fast 2>&1 | tee test-linux.txt && cargo build 2>&1 | tail -3
+      - name: Unit tests + debug build
+        run: cargo test --no-fail-fast 2>&1 | grep -E "test result|FAILED|panicked" ; cargo build 2>&1 | tail -1
       - name: Deps
-        run: pip install tinytuya==1.17.4 cryptography
+        run: pip install tinytuya==1.17.4 cryptography playwright && python -m playwright install --with-deps chromium
       - name: E2E suites (mocks on loopback)
         run: |
           set +e
-          for t in e2e_alwayson e2e e2e_failsafe e2e_keepon e2e_hold e2e_net_isolation hostile_plug plug_enable e2e_fast e2e_resume e2e_rescue e2e_maint e2e_fallback e2e_backfill e2e_backfill_cli exporter_e2e menu_check; do
-            echo "=== $t" | tee -a e2e.txt
+          for t in e2e_alwayson e2e e2e_failsafe e2e_keepon e2e_hold e2e_net_isolation hostile_plug plug_enable e2e_fast e2e_resume e2e_rescue e2e_maint e2e_fallback e2e_backfill e2e_backfill_cli exporter_e2e menu_check dashboard_e2e; do
+            echo "=== $t"
             timeout 900 python3 tests/$t.py > "e2e_$t.log" 2>&1; rc=$?
-            tail -4 "e2e_$t.log" | tee -a e2e.txt
+            grep -E "FAIL" "e2e_$t.log" | head -20
+            tail -2 "e2e_$t.log"
             echo "RC $t $rc" | tee -a e2e.txt
           done
+          echo "--- summary"; cat e2e.txt
           ! grep -E "^RC .* [1-9][0-9]*$" e2e.txt
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: linux-e2e
-          path: |
-            test-linux.txt
-            e2e.txt
-            e2e_*.log
+  publish:
+    if: startsWith(github.ref, 'refs/heads/release/')
+    needs: [windows, windows-upgrade, linux-e2e]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: package, path: pkgzip }
+      - name: Verify and publish the tested package
+        env: { TOKEN: "${{ github.token }}", GH_TOKEN: "${{ github.token }}" }
+        run: |
+          set -e
+          z=$(ls pkgzip/*.zip); n=$(basename "$z" .zip); ver=${n#BatteryTelemetry_v}
+          have=$(sha256sum "$z" | cut -d' ' -f1); want="${{ needs.windows.outputs.sha }}"
+          echo "zip $have (built+tested: $want)"; test "$have" = "$want"
+          git clone --depth 1 "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" d
+          cd d; git config user.name ci; git config user.email ci@users.noreply.github.com
+          if git ls-remote --exit-code origin dist >/dev/null; then git fetch --depth 1 origin dist && git checkout -B dist FETCH_HEAD; else git checkout --orphan dist && git rm -rq . || true; fi
+          mkdir -p releases; cp "../$z" releases/; echo "$have  $n.zip" > "releases/$n.zip.sha256"
+          printf 'Release %s\nsource commit %s\nworkflow run %s\n' "$n" "$GITHUB_SHA" "$GITHUB_RUN_ID" > "releases/$n.provenance.txt"
+          git add releases; git commit -qm "dist: $n from $GITHUB_SHA (run $GITHUB_RUN_ID)"; git push -q origin dist
+          gh release create "v$ver" "../$z" "releases/$n.zip.sha256" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Battery Telemetry v$ver" --notes "Built and tested by workflow run $GITHUB_RUN_ID from $GITHUB_SHA. SHA-256 $have" || echo "release exists"
