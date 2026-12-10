@@ -34,7 +34,7 @@ readme = open(os.path.join(root, "README.md")).read()
 mm = readme[readme.index("**Menu map**"):].split("\n")[0]
 for k in ("Set up", "Dashboard", "Status", "Manual control", "Configuration", "Service", "Update", "Data", "Cloud tools", "Advanced"):
     check(f"README menu map mentions '{k}'", k in mm and k in txt)
-for f in ("README.md", "GEMINI_PROMPT.md", "config.ini", "tools/tuya_smartlife_exporter.py", "src/main.rs", "src/ops.rs", "assets/dashboard.html"):
+for f in ("README.md", "CHANGELOG.md", "config.ini", "tools/tuya_cloud.py", "src/main.rs", "src/ops.rs", "assets/dashboard.html"):
     t = open(os.path.join(root, f), encoding="utf-8").read()
     bad = re.findall(r"(?i)(?:menu(?: option)?|option)\s+\**(1[1-9]|[2-3]\d)\**\b", t)
     check(f"{f}: no old two-digit menu numbers", not bad, bad)

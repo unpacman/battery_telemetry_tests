@@ -1,7 +1,7 @@
 # Developer guide (v2.4.0)
 
 ## 1. Layout
-`src/` Rust (one crate, two binaries: `battery_telemetry` = service+CLI, `battery_tray` = applet) · `assets/dashboard.html` single-file SPA (embedded with `include_str!`) · `tools/tuya_smartlife_exporter.py` (shipped as `tuya_cloud.py`) · `tools/tuya_mock.py` mock plug · `scripts/BatteryTelemetry_Menu.bat` · `tests/` · `build.sh`.
+`src/` Rust (one crate, two binaries: `battery_telemetry` = service+CLI, `battery_tray` = applet) · `assets/dashboard.html` single-file SPA (embedded with `include_str!`) · `config.ini` (template) · `tools/tuya_cloud.py` (optional cloud tool, shipped as is) · `scripts/` (menu, updater, packaging) · `tests/` (e2e suites, `tuya_mock.py` mock plug, `mock_tuya_cloud.py`, Windows SCM test) · `.github/workflows/ci.yml` (the only build: Windows + Linux runners).
 
 ## 2. Module map
 config/cfgedit (parse, validate, live edit, migrate) · engine (poll loop, smart charging, manual holds; no file I/O) · keepon (Always-On supervisor) · workers (disk + ctl threads) · tuya/plug (protocol 3.3/3.4/3.5 LAN client) · battery (+ IOCTL charge-rate) · storage/records/logger (binary monthly files) · status/live (service→UI files) · control (UI→service file channel) · settings (whitelist + schema) · export/history/cloud (CSV/JSON, dashboard builder, imports) · archive · netwatch (LAN readiness) · ops (install, update, protocol handler, doctor) · service/win (Windows API) · tray_main/tray_gui/icon (applet) · errcodes (BT-Xnnn).
@@ -19,7 +19,7 @@ control.json is read once synchronously in `engine::start` so holds are known be
 copy/assign. `keepon.rs` is pure (time passed in): `observe(Observation, Ctx, now) -> Vec<Note>`, `decide()`, `next_poll()`;
 the engine pulls the next tick forward to `next_poll()` (reconnect 15 s → 30 s → interval; verify 10 s after a restore).
 `config.rs`: a `SMART_PLUG_n` section without `keep_on` ⇒ `keep_on = (n != target_plug)`. `config migrate` writes it.
-Updater: `scripts/Update-BatteryTelemetry.ps1` (+ `Update.cmd`, `Rollback.cmd`), packaging `scripts/package.ps1`,
+Updater: `scripts/Update-BatteryTelemetry.ps1` (+ `Update.cmd`: U = update, R = roll back), packaging `scripts/package.ps1`,
 CI `.github/workflows/ci.yml`, Windows SCM test `tests/windows_upgrade_test.ps1`, e2e `tests/e2e_alwayson.py`.
 
 ## 2a-5. v2.3.0 (backfill design notes)
@@ -87,7 +87,7 @@ Boot data is injected at `/*__BOOT__*/null` (`<` escaped). Chart library (canvas
 Flag > env > config.ini > default; code in `config.rs` (`env_path`, `expand_env`) and `main.rs` (`apply_path_flags`).
 
 ## 7. Build
-`./build.sh` (Linux, mingw-w64): `cargo test`, cross-build `RUSTC_BOOTSTRAP=1 cargo build --release --target x86_64-pc-windows-gnu -Zbuild-std=std,panic_unwind`, assemble the flat ZIP (CRLF .bat) with SHA256SUMS. Native Windows: `cargo build --release`.
+The build is CI (`.github/workflows/ci.yml`): Windows runner, `cargo build --release --target x86_64-pc-windows-gnu`, then `scripts/package.ps1`. Locally: `cargo test` and `cargo build` (any OS) for the e2e suites; `cargo build --release` on Windows for a native build.
 
 ## 8. Tests (run with a debug build: `cargo build`)
 v2.2.0 adds `tests/menu_check.py` (static check of the 10-entry menu: unique labels, every goto/call resolves, each sub-menu's options, README menu map and no stale two-digit menu numbers in the docs/messages), `tests/e2e_maint.py` (verify/merge-logs/low disk), `tests/e2e_fallback.py` (unusable log folder), F8 (settings parity) in `tests/e2e_fast.py`, and export/Alerts/action-button checks in `tests/dashboard_e2e.py`.

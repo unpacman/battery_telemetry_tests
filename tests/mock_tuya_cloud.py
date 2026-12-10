@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local mock of the Tuya OpenAPI (just enough for tools/tuya_smartlife_exporter.py).  Test-only.
+"""Local mock of the Tuya OpenAPI (just enough for tools/tuya_cloud.py).  Test-only.
 Verifies the HMAC-SHA256 signature exactly like Tuya does, enforces a 7-day log retention (wide log
 queries are rejected like the real cloud does), paginates logs, and serves 3 devices:
 plug 1, plug 2 (metered plugs, cz) and a bulb (dj, no statistics)."""

@@ -23,7 +23,7 @@
 .PARAMETER NoTray          Do not restart the tray applet afterwards (CI / remote sessions).
 .PARAMETER Yes             Do not ask for confirmation.
 .PARAMETER TestFailHealth  TEST ONLY: pretend the health check failed, to exercise the automatic rollback.
-.PARAMETER Rollback        Restore the most recent backup (or -Backup <folder>) instead of updating (Rollback.cmd does this).
+.PARAMETER Rollback        Restore the most recent backup (or -Backup <folder>) instead of updating (Update.cmd -> R does this).
 .PARAMETER Backup          With -Rollback: the backup folder to restore.
 #>
 [CmdletBinding()]
@@ -41,7 +41,10 @@ Set-StrictMode -Version 2
 $ErrorActionPreference = 'Stop'
 $ServiceName = 'BatteryTelemetry'
 $Pkg = $PSScriptRoot
-$ProgramFiles = @('battery_telemetry.exe', 'battery_tray.exe', 'BatteryTelemetry_Menu.bat', 'tuya_cloud.py', 'README.md', 'DEVELOPER.md', 'CHANGELOG.md', 'UPDATE.md', 'BUILDINFO.json', 'SHA256SUMS.txt', 'Update.cmd', 'Update-BatteryTelemetry.ps1', 'Rollback.cmd')
+$ProgramFiles = @('battery_telemetry.exe', 'battery_tray.exe', 'BatteryTelemetry_Menu.bat', 'tuya_cloud.py', 'README.md', 'DEVELOPER.md', 'CHANGELOG.md', 'SHA256SUMS.txt', 'Update.cmd', 'Update-BatteryTelemetry.ps1')
+# Files earlier versions left in the program folder that this version no longer uses.  They are in the backup, then
+# removed, so the folder holds only what the current version needs (rollback restores them).
+$Obsolete = @('GEMINI_PROMPT.md', 'UPDATE.md', 'BUILDINFO.json', 'Rollback.cmd', 'Rollback-BatteryTelemetry.ps1', 'config.template.ini', 'battery_telemetry.exe.old', 'battery_tray.exe.old', 'build.sh')
 if (-not $BackupRoot) { $BackupRoot = Join-Path $env:ProgramData 'BatteryTelemetry\backups' }
 
 function Say([string]$m, [string]$c = 'Gray') { Write-Host $m -ForegroundColor $c }
@@ -160,7 +163,7 @@ try {
       $Backup = Get-ChildItem -LiteralPath $BackupRoot -Directory -ErrorAction SilentlyContinue | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'manifest.json') } |
         Sort-Object Name -Descending | Select-Object -First 1 -ExpandProperty FullName
     }
-    if (-not $Backup -or -not (Test-Path -LiteralPath (Join-Path $Backup 'manifest.json'))) { Fail "no backup found in $BackupRoot" }
+    if (-not $Backup -or -not (Test-Path -LiteralPath (Join-Path $Backup 'manifest.json'))) { Fail "no backup found in $BackupRoot (backups are made by Update.cmd from v2.4 on)" }
     $man = Get-Content -LiteralPath (Join-Path $Backup 'manifest.json') -Raw | ConvertFrom-Json
     Say "   backup : $Backup"
     Say "   restores version $($man.old_version) into $($man.install_dir) (settings, holds and tray settings as they were before the update)"
@@ -254,8 +257,13 @@ try {
       $s = Join-Path $Pkg $f
       if (Test-Path -LiteralPath $s) { Copy-Item -LiteralPath $s -Destination (Join-Path $dir $f) -Force }
     }
-    $tpl = Join-Path $Pkg 'config.ini'
-    if (Test-Path -LiteralPath $tpl) { Copy-Item -LiteralPath $tpl -Destination (Join-Path $dir 'config.template.ini') -Force }
+    foreach ($f in $Obsolete) {
+      $o = Join-Path $dir $f
+      if (Test-Path -LiteralPath $o) { Remove-Item -LiteralPath $o -Force; Say "   removed obsolete $f (kept in the backup)" }
+    }
+    # a MAINTENANCE flag left by an earlier manual update would stop the new service from starting
+    $mf = Join-Path $dir 'MAINTENANCE'
+    if (Test-Path -LiteralPath $mf) { Move-Item -LiteralPath $mf -Destination (Join-Path $bk 'MAINTENANCE.was-set') -Force; Say '   cleared a leftover maintenance flag (kept in the backup)' }
     foreach ($f in $ProgramFiles + @('battery_telemetry.exe', 'battery_tray.exe')) {
       $s = Join-Path $Pkg $f; $d = Join-Path $dir $f
       if ((Test-Path -LiteralPath $s) -and ((Get-FileHash -LiteralPath $s).Hash -ne (Get-FileHash -LiteralPath $d).Hash)) { Fail "copy verification failed for $f" }
@@ -265,6 +273,9 @@ try {
     Say ($r.Out -replace '(?m)^', '   ')
 
     Step '7/9 Registering and starting the service'
+    # the pre-Rust BatteryGuard (NSSM) service must never run next to this one: stop + disable it if it still exists
+    $r = Invoke-Exe (Join-Path $dir 'battery_telemetry.exe') @('migrate')
+    if ($r.Out -match 'found service') { Say ($r.Out -replace '(?m)^', '   ') }
     $r = Invoke-Exe (Join-Path $dir 'battery_telemetry.exe') @('install', '--config', $cfg)
     Say ($r.Out -replace '(?m)^', '   ')
     if ($r.Code -ne 0) { Fail "service registration failed" }
@@ -284,8 +295,8 @@ try {
       try {
         Restore-Backup $bk $dir
         if (Test-Health $dir $logDir $oldVer 90) { Say "   previous version $oldVer is running again." 'Green' }
-        else { Say "   previous files restored, but the service did not report healthy - see TROUBLESHOOTING in UPDATE.md" 'Yellow' }
-      } catch { Say "   ROLLBACK ERROR: $($_.Exception.Message). Run Rollback.cmd from $Pkg." 'Red' }
+        else { Say "   previous files restored, but the service did not report healthy - see README section 0 (Troubleshooting the update)" 'Yellow' }
+      } catch { Say "   ROLLBACK ERROR: $($_.Exception.Message). Run Update.cmd from $Pkg and choose R." 'Red' }
     }
     Say "Log of this run: $logFile"
     exit 2
@@ -294,7 +305,7 @@ try {
   Step '9/9 Tray applet'
   if (-not $NoTray) { Start-TrayAsUser $dir $logDir } else { Say '   skipped (-NoTray)' }
   Say ''; Say "Updated $oldVer -> $newVer.  Backup kept at: $bk" 'Green'
-  Say 'To undo: run Rollback.cmd from this folder (or from the program folder).'
+  Say 'To undo: run Update.cmd again (here or in the program folder) and choose R.'
   exit 0
 } catch {
   Say ''; Say "Stopped: $($_.Exception.Message)" 'Red'

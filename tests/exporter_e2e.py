@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""End-to-end test of tools/tuya_smartlife_exporter.py against the local mock cloud (no real network)."""
+"""End-to-end test of tools/tuya_cloud.py against the local mock cloud (no real network)."""
 import json, os, subprocess, sys, tempfile, pathlib, csv
 sys.path.insert(0, os.path.dirname(__file__))
 import mock_tuya_cloud as m
@@ -12,7 +12,7 @@ def check(c, msg):
 srv = m.serve(); port = srv.server_address[1]
 work = pathlib.Path(tempfile.mkdtemp(prefix="bt_exp_"))
 env = dict(os.environ, TUYA_ACCESS_ID=m.CID, TUYA_ACCESS_SECRET=m.SECRET, TUYA_REGION="in", PYTHONDONTWRITEBYTECODE="1")
-cmd = [sys.executable, "-I", str(ROOT / "tools" / "tuya_smartlife_exporter.py"), "--base-url", f"http://127.0.0.1:{port}", "--output-dir", "exports",
+cmd = [sys.executable, "-I", str(ROOT / "tools" / "tuya_cloud.py"), "--base-url", f"http://127.0.0.1:{port}", "--output-dir", "exports",
        "--plug1-id", m.P1, "--plug2-id", m.P2, "--rate-limit-ms", "0", "--earliest-year", "2026", "--hourly-days", "2"]
 r = subprocess.run(cmd, cwd=work, env=env, capture_output=True, text=True, timeout=300)
 check(r.returncode == 0, "exporter exit code %s\n%s\n%s" % (r.returncode, r.stdout[-1500:], r.stderr[-800:]))
@@ -45,20 +45,20 @@ with open(d / "ALL_DEVICES_inventory.csv", encoding="utf-8-sig") as f:
 check(len(rows) == 3 and {x["device_name"] for x in rows} == {"Laptop Charger", "Always-On Socket", "Desk Bulb"}, "inventory rows")
 # cleanup refuses inside a program folder
 prog = work / "prog"; (prog / "logs").mkdir(parents=True); (prog / "config.ini").write_text("[X]\n"); (prog / "logs" / "a.tmp").write_text("x")
-r2 = subprocess.run([sys.executable, "-I", str(ROOT / "tools" / "tuya_smartlife_exporter.py"), "--cleanup", "--yes", "--output-dir", "exports"], cwd=prog, env=env, capture_output=True, text=True)
+r2 = subprocess.run([sys.executable, "-I", str(ROOT / "tools" / "tuya_cloud.py"), "--cleanup", "--yes", "--output-dir", "exports"], cwd=prog, env=env, capture_output=True, text=True)
 check((prog / "logs" / "a.tmp").exists(), "cleanup must not delete inside program folder: " + r2.stdout)
 # cleanup in an export folder keeps the exports
 (work / "tuya_config.json").write_text("{}"); (d / ".x.tmp").write_text("x")
-r3 = subprocess.run([sys.executable, "-I", str(ROOT / "tools" / "tuya_smartlife_exporter.py"), "--cleanup", "--yes", "--output-dir", "exports"], cwd=work, env=env, capture_output=True, text=True)
+r3 = subprocess.run([sys.executable, "-I", str(ROOT / "tools" / "tuya_cloud.py"), "--cleanup", "--yes", "--output-dir", "exports"], cwd=work, env=env, capture_output=True, text=True)
 check(not (work / "tuya_config.json").exists() and not (d / ".x.tmp").exists() and (d / "bt_cloudstats.json").exists(), "cleanup removes creds/tmp, keeps exports: " + r3.stdout)
 # --print-key: only the key on stdout, nothing else; unknown device -> failure and empty stdout; BT_EXPORT_DIR default
-rk = subprocess.run([sys.executable, "-I", str(ROOT / "tools" / "tuya_smartlife_exporter.py"), "--base-url", f"http://127.0.0.1:{port}", "--print-key", m.P2, "--rate-limit-ms", "0"], cwd=work, env=env, capture_output=True, text=True, timeout=120)
+rk = subprocess.run([sys.executable, "-I", str(ROOT / "tools" / "tuya_cloud.py"), "--base-url", f"http://127.0.0.1:{port}", "--print-key", m.P2, "--rate-limit-ms", "0"], cwd=work, env=env, capture_output=True, text=True, timeout=120)
 check(rk.returncode == 0 and rk.stdout.strip() == "SUPERSECRETKEY2", "print-key stdout must be exactly the key: %r / %r" % (rk.stdout, rk.stderr[-200:]))
-rk2 = subprocess.run([sys.executable, "-I", str(ROOT / "tools" / "tuya_smartlife_exporter.py"), "--base-url", f"http://127.0.0.1:{port}", "--print-key", "nosuchdevice", "--rate-limit-ms", "0"], cwd=work, env=env, capture_output=True, text=True, timeout=120)
+rk2 = subprocess.run([sys.executable, "-I", str(ROOT / "tools" / "tuya_cloud.py"), "--base-url", f"http://127.0.0.1:{port}", "--print-key", "nosuchdevice", "--rate-limit-ms", "0"], cwd=work, env=env, capture_output=True, text=True, timeout=120)
 check(rk2.returncode != 0 and rk2.stdout.strip() == "", "unknown device: no stdout, non-zero exit")
 check(not (work / "tuya_config.json").exists(), "print-key must not save credentials")
 envx = dict(env, BT_EXPORT_DIR=str(work / "viaenv"))
-rx = subprocess.run([sys.executable, "-I", str(ROOT / "tools" / "tuya_smartlife_exporter.py"), "--base-url", f"http://127.0.0.1:{port}", "--rate-limit-ms", "0", "--earliest-year", "2026", "--hourly-days", "0", "--plug1-id", m.P1], cwd=work, env=envx, capture_output=True, text=True, timeout=300)
+rx = subprocess.run([sys.executable, "-I", str(ROOT / "tools" / "tuya_cloud.py"), "--base-url", f"http://127.0.0.1:{port}", "--rate-limit-ms", "0", "--earliest-year", "2026", "--hourly-days", "0", "--plug1-id", m.P1], cwd=work, env=envx, capture_output=True, text=True, timeout=300)
 check(rx.returncode == 0 and list((work / "viaenv").glob("export_*")), "BT_EXPORT_DIR is the default output folder: " + rx.stdout[-300:])
 print(f"RESULT: {ok} passed, {fail} failed   (workdir {work})")
 print("EXPORT_DIR=" + str(d))

@@ -72,7 +72,7 @@ try:
     # ---- cloud export from the mock Tuya cloud
     srv = m.serve(); port = srv.server_address[1]
     env = dict(os.environ, TUYA_ACCESS_ID=m.CID, TUYA_ACCESS_SECRET=m.SECRET, TUYA_REGION="in", PYTHONDONTWRITEBYTECODE="1")
-    r = subprocess.run([sys.executable, "-I", str(ROOT / "tools/tuya_smartlife_exporter.py"), "--base-url", f"http://127.0.0.1:{port}", "--output-dir", str(W / "x"),
+    r = subprocess.run([sys.executable, "-I", str(ROOT / "tools/tuya_cloud.py"), "--base-url", f"http://127.0.0.1:{port}", "--output-dir", str(W / "x"),
         "--plug1-id", m.P1, "--plug2-id", m.P2, "--rate-limit-ms", "0", "--earliest-year", "2026", "--hourly-days", "2"], cwd=W, env=env, capture_output=True, text=True, timeout=300)
     check("exporter ran", r.returncode == 0, r.stdout[-400:] + r.stderr[-400:])
     exp = sorted((W / "x").glob("export_*"))[0]
@@ -85,7 +85,7 @@ try:
     BATT.write_text("42 0 0 0"); DET.write_text("-18200 12100 32000 41000 50000 212")
     for port_, name in ((P1, "p1"), (P2, "p2")):
         st = W / (name + ".json"); json.dump({"relay": True, "mode": "normal", "delay": 0, "metered": True, "wrapper": False}, open(st, "w"))
-        procs.append(subprocess.Popen([sys.executable, str(ROOT / "tools/tuya_mock.py"), "--version", "3.5", "--port", str(port_), "--state", str(st)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+        procs.append(subprocess.Popen([sys.executable, str(ROOT / "tests/tuya_mock.py"), "--version", "3.5", "--port", str(port_), "--state", str(st)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
     time.sleep(1.5); d = run_daemon()
     for _ in range(40):
         if (LOGS / "live.js").exists(): break

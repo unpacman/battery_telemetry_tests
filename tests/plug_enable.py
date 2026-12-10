@@ -15,7 +15,7 @@ txt = re.sub(r"(\[SMART_PLUG_2\].*?)mac = [^\n]*", r"\g<1>mac = 02:00:00:00:00:0
 txt = re.sub(r"(\[SMART_PLUG_1\].*?)enabled = true", r"\g<1>enabled = false", txt, count=1, flags=re.S)
 txt = re.sub(r"(?m)^log_directory.*", f"log_directory = {W}/logs", txt)
 open(cfgp, "w").write(txt)
-mock = subprocess.Popen([sys.executable, os.path.join(ROOT, "tools/tuya_mock.py"), "--version", "3.5", "--port", str(PORT), "--key", KEY, "--id", "bf00000000000000000002", "--state", os.path.join(W, "st.json")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+mock = subprocess.Popen([sys.executable, os.path.join(ROOT, "tests/tuya_mock.py"), "--version", "3.5", "--port", str(PORT), "--key", KEY, "--id", "bf00000000000000000002", "--state", os.path.join(W, "st.json")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 time.sleep(1.5)
 def run(*a, inp=""): return subprocess.run([EXE, *a, "--config", cfgp], input=inp, capture_output=True, text=True, timeout=60)
 try:
