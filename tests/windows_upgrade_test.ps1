@@ -105,7 +105,7 @@ try {
   Check 'crash recovery actions registered (RESTART)' ($q -match 'RESTART') $q
   $before = Sample "v$OldVer idle" 60
 
-  Section "Baseline behaviour of v$OldVer: plug 2 without a keep_on line is NOT protected"
+  Section "Baseline behaviour of v${OldVer}: plug 2 without a keep_on line is NOT protected"
   MSet $St2 @{ relay = $false }
   Start-Sleep 25
   Check "v$OldVer leaves plug 2 OFF (the gap v2.4 closes)" ((Relay $St2) -eq $false)
