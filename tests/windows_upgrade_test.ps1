@@ -111,6 +111,14 @@ try {
   Check "v$OldVer leaves plug 2 OFF (the gap v2.4 closes)" ((Relay $St2) -eq $false)
   MSet $St2 @{ relay = $true }
 
+  Section 'Plant the reported problem: a per-user association sends dashboard links to battery_telemetry.exe'
+  $hk = 'HKCU:\Software\Classes\batterytelemetry\shell\open\command'
+  New-Item -Path $hk -Force | Out-Null
+  Set-ItemProperty -Path 'HKCU:\Software\Classes\batterytelemetry' -Name '(default)' -Value 'URL:Battery Telemetry'
+  New-ItemProperty -Path 'HKCU:\Software\Classes\batterytelemetry' -Name 'URL Protocol' -Value '' -Force | Out-Null
+  Set-ItemProperty -Path $hk -Name '(default)' -Value ('"' + (Join-Path $Inst 'battery_telemetry.exe') + '" "%1"')
+  Check 'stale per-user handler planted' (Test-Path $hk)
+
   Section 'Tampered package is refused before anything changes'
   $bad = Join-Path $env:TEMP 'bt_badpkg'; Remove-Item $bad -Recurse -Force -ErrorAction SilentlyContinue
   Copy-Item $PkgDir $bad -Recurse
@@ -141,6 +149,18 @@ try {
   Check 'crash recovery actions still registered after update' ($q -match 'RESTART') $q
   Check 'status.json reports the Always-On state for plug 2' (WaitFor { (((Status).plugs | Where-Object index -eq 2).always_on) -in @('on', 'restoring') } 30) "$((Status).plugs | ConvertTo-Json)"
   $after = Sample "v$NewVer idle" 60
+
+  Section 'Dashboard Apply through the real Windows link handler'
+  Check 'updater removed the stale per-user link override' (-not (Test-Path 'HKCU:\Software\Classes\batterytelemetry'))
+  function Nonce { $t = Get-Content (Join-Path $Logs 'live.js') -Raw; ($t.Substring($t.IndexOf('{')).TrimEnd(";`r`n ") | ConvertFrom-Json).nonce }
+  function CfgHas([string]$re) { (Get-Content (Join-Path $Inst 'config.ini') -Raw) -match $re }
+  $u = "batterytelemetry://apply/?n=$(Nonce)&id=$([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())&s=SMART_CHARGING_AUTOMATION.turn_off_above%3D80"
+  Start-Process $u
+  Check 'link opened by Windows (shell -> HKLM handler -> tray) applies the setting' (WaitFor { CfgHas '(?m)^turn_off_above\s*=\s*80' } 30) (Get-Content (Join-Path $Inst 'config.ini') -Raw)
+  Check 'service reports the Apply as accepted (live.js apply.ok)' (WaitFor { $t = Get-Content (Join-Path $Logs 'live.js') -Raw; $t -match '"apply":\{[^}]*"ok":true' } 20)
+  $u2 = "batterytelemetry://apply?n=$(Nonce)&id=$([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())&s=SMART_CHARGING_AUTOMATION.turn_off_above%3D75"
+  Start-Process -FilePath (Join-Path $Inst 'battery_telemetry.exe') -ArgumentList ('"' + $u2 + '"')
+  Check 'a link handed to battery_telemetry.exe is forwarded and applied too' (WaitFor { CfgHas '(?m)^turn_off_above\s*=\s*75' } 30)
 
   Section 'Always-On Socket on Windows: found OFF -> restored'
   $c0 = Controls $St2

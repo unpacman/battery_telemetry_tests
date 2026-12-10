@@ -199,9 +199,21 @@ pub fn schema_json() -> serde_json::Value {
 pub enum Action { Menu, EditConfig, OpenLogs, PollNow }
 
 /// `None` = not an action link (try `parse_url`); `Some(Err)` = an action link that is malformed.
+/// Everything after the scheme, normalised the way browsers may hand it over: `batterytelemetry://apply?…`,
+/// `batterytelemetry:apply?…`, `batterytelemetry://apply/?…` (Chromium can add the slash), any letter case in the
+/// scheme/action.  Returns e.g. `apply?n=…`.
+pub fn link_rest(url: &str) -> Option<String> {
+    let url = url.trim().trim_matches('"').trim();
+    if url.len() < 17 || !url[..17].eq_ignore_ascii_case("batterytelemetry:") { return None; }
+    let rest = url[17..].trim_start_matches('/');
+    let (head, tail) = match rest.find('?') { Some(i) => (&rest[..i], &rest[i..]), None => (rest, "") };
+    Some(format!("{}{tail}", head.trim_end_matches('/').to_ascii_lowercase()))
+}
+
 pub fn parse_action(url: &str) -> Option<Result<(String, Action), String>> {
     let url = url.trim().trim_matches('"');
-    let rest = url.strip_prefix("batterytelemetry:")?.trim_start_matches('/');
+    let rest = link_rest(url)?;
+    let rest = rest.as_str();
     let q = rest.strip_prefix("action?")?;
     if url.len() > MAX_URL { return Some(Err("request too long".into())); }
     let (mut nonce, mut act) = (String::new(), None);
@@ -220,8 +232,7 @@ pub fn parse_action(url: &str) -> Option<Result<(String, Action), String>> {
 pub fn parse_url(url: &str) -> Result<Request, String> {
     let url = url.trim().trim_matches('"');
     if url.len() > MAX_URL { return Err("request too long".into()); }
-    let rest = url.strip_prefix("batterytelemetry:").ok_or("not a batterytelemetry: link")?;
-    let rest = rest.trim_start_matches('/');
+    let rest = link_rest(url).ok_or("not a batterytelemetry: link")?;
     let q = rest.strip_prefix("apply?").ok_or("unknown action (only 'apply' exists)")?;
     let mut req = Request::default();
     for part in q.split('&').filter(|p| !p.is_empty()) {
@@ -246,6 +257,18 @@ pub fn parse_url(url: &str) -> Result<Request, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn links_survive_browser_normalisation() {
+        let n = "0123456789abcdef0123456789abcdef";
+        for form in [format!("batterytelemetry://apply?n={n}&id=5&s=A.b%3D1"), format!("batterytelemetry://apply/?n={n}&id=5&s=A.b%3D1"),
+                     format!("batterytelemetry:apply?n={n}&id=5&s=A.b%3D1"), format!("BatteryTelemetry://Apply/?n={n}&id=5&s=A.b%3D1"),
+                     format!("\"batterytelemetry://apply?n={n}&id=5&s=A.b%3D1\" ")] {
+            let r = parse_url(&form).unwrap_or_else(|e| panic!("{form}: {e}"));
+            assert_eq!((r.nonce.as_str(), r.id, r.sets[0].0.as_str(), r.sets[0].1.as_str()), (n, 5, "A.b", "1"), "{form}");
+        }
+        assert!(parse_action(&format!("batterytelemetry://action/?n={n}&a=poll")).unwrap().is_ok());
+        assert!(parse_url("batterytelemetryX://apply?n=x").is_err() && parse_url("http://apply?n=x").is_err());
+    }
     #[test]
     fn action_links() {
         let n = "0123456789abcdef0123";
