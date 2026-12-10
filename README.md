@@ -1,4 +1,6 @@
-# Battery & Smart-Plug Telemetry — user guide (v2.1.1)
+# Battery & Smart-Plug Telemetry — user guide (v2.4.0)
+
+> **Updating from 2.x?** Read `UPDATE.md` and double-click `Update.cmd` — backup, migration and automatic rollback included.
 
 Windows 10 x64, nothing to install except the two programs in this folder. **No Python is needed to run or monitor** (Python is used only, once, by the optional "cloud history" download).
 
@@ -9,11 +11,12 @@ Windows 10 x64, nothing to install except the two programs in this folder. **No 
 | `config.ini` | Every setting, commented. Edits apply live within one cycle; a bad edit is refused and the old values stay. |
 | `BatteryTelemetry_Menu.bat` | **The one script** for everything below (double-click). |
 | `tuya_cloud.py` | Optional: fetches a plug's key and your Smart Life history (standard-library Python only). |
+| `Update.cmd` / `Rollback.cmd` | **Safe update** to this version and the way back (see `UPDATE.md`). `Update-BatteryTelemetry.ps1` does the work. |
+| `UPDATE.md` · `CHANGELOG.md` | Step-by-step update guide · what changed in each version. |
 | `DEVELOPER.md` | Architecture, data formats, tests, error-code table. |
-| `GEMINI_PROMPT.md` | A prompt for an AI agent that verifies the install on your laptop. |
-| `SHA256SUMS.txt` | Checksums of the executables. |
+| `BUILDINFO.json` · `SHA256SUMS.txt` | Which source commit, toolchain and test run produced these files · checksums of every file. |
 
-What it does: logs battery + two Tuya plugs every 30 s · **smart charging** of plug 1 (charger ON at ≤ 15 %, OFF at ≥ 75 %, emergency ≤ 5 %, 60 s debounce) · **always-on** plug 2 (polled every 60 s, switched back ON if found OFF) · manual **hold ON / OFF** per plug · live dashboard · quarterly 7-Zip archive of old months.
+What it does: logs battery + two Tuya plugs every 30 s · **smart charging** of plug 1 (charger ON at ≤ 15 %, OFF at ≥ 75 %, emergency ≤ 5 %, 60 s debounce) · **Always-On Socket** plug 2 (on by default; polled every 60 s, switched back ON in the same cycle if found OFF and re-checked 10 s later; reconnects with backoff when unreachable) · manual **hold ON / OFF** per plug · live dashboard · quarterly 7-Zip archive of old months.
 
 ---
 ## 1. Clean start (novice step-by-step)
@@ -62,12 +65,27 @@ Precedence: **command-line flag > environment variable > `config.ini` > default.
 | Plug shows *not checked yet* | Normal for the first seconds. After that it shows ON/OFF or OFFLINE. |
 | Dashboard Apply / hold buttons seem slow or show "No confirmation" | Since v2.1.1 the service reacts within about 1–3 s. If you still get the message: allow the browser prompt (tick "Always allow"), check the LIVE pill at the top, and confirm the service is running (menu **3**, Status). |
 | Plug OFFLINE | Menu **1 › 2** (Health check); check IP (router reservation), Wi-Fi, key; for plug 2 the mechanical switch cuts its power on purpose. `battery_telemetry.exe plug 2 status` tests directly. |
-| Plug 2 keeps turning ON after I switched it off | The always-on rule. Use manual **Hold OFF** (tray) or `keepon pause 60`. |
+| Plug 2 keeps turning ON after I switched it off | The Always-On rule. Use manual **Hold OFF** (tray) or `keepon pause 60`; the physical switch on the plug cuts its power as before. |
+| Dashboard shows *Always-On Socket unreachable* | The plug does not answer (power, Wi-Fi). Nothing to do: it is retried after 15 s, 30 s, then every poll interval and switched ON as soon as it answers (BT-C213). |
+| Dashboard shows *Log drive not responding* (BT-S406) | The drive holding the logs stopped answering. Charging and the Always-On Socket keep working; check the drive (Event Viewer → System, SMART status) or move the log folder. |
 | Dashboard "Live updates off / service stopped" | Service not running: menu **3** (Status), then **1 › 3** (install) or **6 › 1** (start). |
 | "Apply" does nothing | Allow the `batterytelemetry:` link prompt; check that the service runs; a rejected value shows its reason in the page. |
 | Can't write to a folder | Use a path you own, set `BT_LOG_DIR` / `BT_EXPORT_DIR`, run menu **8 › 4** (Folders). |
 | Any message with `BT-Xnnn` | `battery_telemetry.exe explain BT-Xnnn` (full table in DEVELOPER.md). |
 | Log files | `<logs>\daemon.log` (rotating) and `<logs>\ALERT.txt`. |
+
+## 6a-00000. What is new in 2.4.0 (reliability: nothing can stall charging or the Always-On Socket)
+* **A slow or failing log drive can no longer freeze the service.** File writes, log lines and the history gap scan run on
+  their own threads; plug control never waits for the disk (cause of the 2026-12-06 stall, inferred). New codes BT-S405/S406.
+* **Always-On Socket: one supervisor, on by default.** Found OFF → back ON in the same cycle and re-checked 10 s later;
+  unreachable → retried with backoff and switched ON the moment it answers; failing switches back off instead of hammering
+  the plug. Holds, pauses and `keep_on = false` are respected. Its state is shown in the dashboard and the tray.
+* **Smart charging reacts at once** when the battery crosses a threshold between charger polls (no more false
+  "watchdog forced the charger ON" alarm like on 2026-12-08).
+* **Dashboard:** a health row at the top of *Overview* tells you at a glance whether anything is wrong; chart exports are
+  grouped under one *Export* button.
+* **Update.cmd / Rollback.cmd** with backup, config migration, health check and automatic rollback (see `UPDATE.md`).
+* Fixed: `battery_telemetry --version` started the service instead of printing the version.
 
 ## 6a-0000. What is new in 2.3.0 (automatic history catch-up after a network outage)
 While the network is down the plugs cannot be read, so the plug logs only hold "offline" placeholders for that time. The plugs themselves keep no history, but the Tuya cloud does. From 2.3.0:
@@ -130,6 +148,12 @@ Found by reading your `daemon.log` of 2026-11-14/17. **Hold → Automatic itself
 No listening port or pipe; plug traffic stays on your LAN; plug keys are never logged (masked) and never leave `config.ini`; Tuya cloud credentials are never stored by the programs; settings changes from the dashboard are authenticated by a per-run secret, replay-proof, range-checked and whitelisted; the exes are unsigned (verify the checksums); logs and archives are never deleted automatically. Details in DEVELOPER.md §9.
 
 ## 8. Verification status — honest
+**2.4.0:** see `CHANGELOG.md` and the test report delivered with this release. Verified on GitHub-hosted Windows runners:
+native unit tests, the shipped-target release build, and the real Windows service under the Service Control Manager
+(install, update from 2.3.0, Always-On recovery, crash restart, intentional stop, holds, rollback, automatic rollback).
+Verified on Linux CI: every e2e suite against mock plugs. **Not verified on your laptop** (needs the real hardware): real
+plugs, real hibernate/resume, the real Wi-Fi adapter repair, the failing drive itself, DPI/rendering of the tray icon.
+
 Verified on Linux with the real daemon against mock Tuya 3.3/3.4/3.5 plugs and mock Tuya cloud, Chromium for the dashboard, and the Windows exes under Wine for install/start/stop/uninstall. See DEVELOPER.md §8 for counts.
 **Not verified on a real Windows PC (2.3.0):** the tray timer and "Fetch missing plug history now" console; `tuya_cloud.py` run against your real account for a gap window; how much history and which time resolution the Tuya cloud really returns for an outage; the Wine smoke test could not run in the build container. The gap detection, merge and no-duplicate behaviour are tested end to end against the real daemon with mock plugs.
 

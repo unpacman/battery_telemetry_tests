@@ -1,10 +1,26 @@
-# Developer guide (v2.1.1)
+# Developer guide (v2.4.0)
 
 ## 1. Layout
 `src/` Rust (one crate, two binaries: `battery_telemetry` = service+CLI, `battery_tray` = applet) · `assets/dashboard.html` single-file SPA (embedded with `include_str!`) · `tools/tuya_smartlife_exporter.py` (shipped as `tuya_cloud.py`) · `tools/tuya_mock.py` mock plug · `scripts/BatteryTelemetry_Menu.bat` · `tests/` · `build.sh`.
 
 ## 2. Module map
-config/cfgedit (parse, validate, live edit) · engine (poll loop, smart charging, keep-on, manual holds) · tuya/plug (protocol 3.3/3.4/3.5 LAN client) · battery (+ IOCTL charge-rate) · storage/records/logger (binary monthly files) · status/live (service→UI files) · control (UI→service file channel) · settings (whitelist + schema) · export/history/cloud (CSV/JSON, dashboard builder, imports) · archive · netwatch (LAN readiness) · ops (install, update, protocol handler, doctor) · service/win (Windows API) · tray_main/tray_gui/icon (applet) · errcodes (BT-Xnnn).
+config/cfgedit (parse, validate, live edit, migrate) · engine (poll loop, smart charging, manual holds; no file I/O) · keepon (Always-On supervisor) · workers (disk + ctl threads) · tuya/plug (protocol 3.3/3.4/3.5 LAN client) · battery (+ IOCTL charge-rate) · storage/records/logger (binary monthly files) · status/live (service→UI files) · control (UI→service file channel) · settings (whitelist + schema) · export/history/cloud (CSV/JSON, dashboard builder, imports) · archive · netwatch (LAN readiness) · ops (install, update, protocol handler, doctor) · service/win (Windows API) · tray_main/tray_gui/icon (applet) · errcodes (BT-Xnnn).
+
+## 2a-6. v2.4.0 architecture (threads and ownership)
+| Thread | Owns / does | Never does |
+|---|---|---|
+| `engine` (engine.rs) | battery read (Win32), plug polls on detached `poll1/poll2` threads with a hard deadline (budget + `POLL_GRACE` 2 s; a stuck poll is left running and that plug skipped until it returns), smart charging, manual holds, Always-On (`keepon.rs`), switch threads, LAN gate/rescue glue, publishing *requests* | open a file; wait on a lock a file-writing thread holds |
+| `disk` (workers.rs `Disk`) | `Storage` (single writer of the .bin files), status.json, live.js (sample ring), live_now.js, cliff.json, running.marker, alerts from the engine (`workers::offload`, `status::OFFLOAD`), backfill ingest + gap scan (`impl DiskCtx` in engine.rs), free-space check. Bounded queue (2048); full ⇒ job dropped and counted. `Health.busy_since` lets the engine report a stuck drive (BT-S406, `DISK_STUCK` 120 s; test hook `BT_TEST_DISK_STALL=<after>:<secs>`, `BT_TEST_DISK_STUCK_SECS`) | decide anything |
+| `ctl` (workers.rs `spawn_ctl`) | every 1 s: `settings_request.json` (`live::Requests`), config.ini (`ConfigWatcher`, 250 ms race guard), control.json signature, poll_now.req → `Event::Ctl(Ctl::…)` | switch plugs |
+| `logwriter` (logger.rs) | daemon.log writes + rotation once `start_async()` ran (service/daemon only; CLI stays synchronous). Queue 4096, drops counted (BT-S405). `logger::flush()` at engine stop | — |
+
+control.json is read once synchronously in `engine::start` so holds are known before the first decision. `live::Ui`
+(last Apply result + config error) is the only state shared between ctl, disk and the engine pulse; its lock is held only to
+copy/assign. `keepon.rs` is pure (time passed in): `observe(Observation, Ctx, now) -> Vec<Note>`, `decide()`, `next_poll()`;
+the engine pulls the next tick forward to `next_poll()` (reconnect 15 s → 30 s → interval; verify 10 s after a restore).
+`config.rs`: a `SMART_PLUG_n` section without `keep_on` ⇒ `keep_on = (n != target_plug)`. `config migrate` writes it.
+Updater: `scripts/Update-BatteryTelemetry.ps1` (+ `Update.cmd`, `Rollback.cmd`), packaging `scripts/package.ps1`,
+CI `.github/workflows/ci.yml`, Windows SCM test `tests/windows_upgrade_test.ps1`, e2e `tests/e2e_alwayson.py`.
 
 ## 2a-5. v2.3.0 (backfill design notes)
 * `backfill.rs`: pure `find_gaps` (holes between consecutive non-offline records), `scan`, persisted `control/backfill_pending.json` (`combine` keeps tries), `window` (local dates ±1 h).

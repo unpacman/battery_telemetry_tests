@@ -186,6 +186,9 @@ try {
     $n++
   }
   if ($n -lt 3) { Fail 'SHA256SUMS.txt lists too few files' }
+  # Verified files only: drop the "downloaded from the internet" mark so Windows does not show a security prompt
+  # for the tray applet at every sign-in (it is copied into Program Files with the mark otherwise).
+  Get-ChildItem -LiteralPath $Pkg -File | Unblock-File -ErrorAction SilentlyContinue
   $newExe = Join-Path $Pkg 'battery_telemetry.exe'
   $r = Invoke-Exe $newExe @('version')
   if ($r.Code -ne 0 -or $r.Out -notmatch '^battery_telemetry (\S+)') { Fail "the new program does not run: $($r.Out)" }
