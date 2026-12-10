@@ -488,7 +488,7 @@ impl Engine {
         let (valid, pct, ac, charging) = match &b { Some(b) if !b.unknown() => (true, b.pct, b.ac, b.charging), _ => (st.battery_valid, st.pct, st.ac, st.charging) };
         let (apply, config_error) = crate::live::ui_get(&self.ui);
         let doc = serde_json::json!({
-            "v": 1, "ts": now_unix() as u64, "nonce": self.nonce,
+            "v": 1, "ts": now_unix() as u64, "nonce": self.nonce, "cycle": st.ts,
             "battery": { "valid": valid, "pct": pct, "ac": ac, "charging": charging },
             "keep_on_paused_until": st.keep_on_paused_until,
             "apply": apply, "config_error": config_error,

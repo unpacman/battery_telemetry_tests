@@ -610,7 +610,8 @@ fn apply_link(args: &[String]) -> bool {
     let data_dir = args.iter().position(|a| a == "--data").and_then(|j| args.get(j + 1)).map(PathBuf::from).unwrap_or_else(|| exe_dir.join("logs"));
     // v2.4: every dashboard link leaves a one-line record (token masked) - before, a refused link was only a dialog
     let note = |what: &str| {
-        let masked: String = url.split('&').map(|p| if p.contains("n=") { "n=****" } else { p }).collect::<Vec<_>>().join("&");
+        let (head, q) = url.split_once('?').unwrap_or((url.as_str(), ""));
+        let masked = format!("{head}?{}", q.split('&').map(|p| if p.starts_with("n=") { "n=****" } else { p }).collect::<Vec<_>>().join("&"));
         let _ = std::fs::write(data_dir.join("control").join("apply_last.txt"), format!("{} {what}\r\n{}\r\n", now_s(), masked.chars().take(300).collect::<String>()));
     };
     if let Some(r) = super::apply::handle_action(&url, &data_dir) {
@@ -625,7 +626,7 @@ fn apply_link(args: &[String]) -> bool {
                 use std::os::windows::process::CommandExt;
                 let _ = std::process::Command::new(exe_dir.join("battery_telemetry.exe")).args(["dashboard", "--no-open"]).creation_flags(0x0800_0000).spawn();
             }
-            Err(e) => unsafe { MessageBoxW(std::ptr::null_mut(), w(&format!("The action was not performed.\n\n{e}")).as_ptr(), w("Battery Telemetry").as_ptr(), MB_OK | MB_ICONWARNING); },
+            Err(e) => if std::env::var_os("BT_NO_DIALOGS").is_none() { unsafe { MessageBoxW(std::ptr::null_mut(), w(&format!("The action was not performed.\n\n{e}")).as_ptr(), w("Battery Telemetry").as_ptr(), MB_OK | MB_ICONWARNING); } },
         }
         return true;
     }
@@ -639,9 +640,10 @@ fn apply_link(args: &[String]) -> bool {
                 if !h.is_null() { PostMessageW(h, WM_NUDGE, 0, 0); }
             }
         },
-        Err(e) => unsafe {
+        // BT_NO_DIALOGS (unattended tests): the outcome is in control/apply_last.txt only
+        Err(e) => if std::env::var_os("BT_NO_DIALOGS").is_none() { unsafe {
             MessageBoxW(std::ptr::null_mut(), w(&format!("The setting was not applied.\n\n{e}")).as_ptr(), w("Battery Telemetry").as_ptr(), MB_OK | MB_ICONWARNING);
-        },
+        } },
     }
     true
 }
