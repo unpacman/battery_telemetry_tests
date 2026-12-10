@@ -120,10 +120,10 @@ try {
   Check 'stale per-user handler planted' (Test-Path $hk)
 
   Section 'Tampered package is refused before anything changes'
-  $bad = Join-Path $env:TEMP 'bt_badpkg'; Remove-Item $bad -Recurse -Force -ErrorAction SilentlyContinue
-  Copy-Item $PkgDir $bad -Recurse
-  Add-Content (Join-Path $bad 'README.md') 'tampered'
-  $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $bad 'Update-BatteryTelemetry.ps1') -Yes -NoTray 2>&1 | Out-String
+  $badPkg = Join-Path $env:TEMP "bt_badpkg"; Remove-Item $badPkg -Recurse -Force -ErrorAction SilentlyContinue
+  Copy-Item $PkgDir $badPkg -Recurse
+  Add-Content (Join-Path $badPkg "README.md") 'tampered'
+  $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $badPkg "Update-BatteryTelemetry.ps1") -Yes -NoTray 2>&1 | Out-String
   Check 'tampered package: exit 1, checksum mismatch reported' ($LASTEXITCODE -eq 1 -and $out -match 'checksum mismatch') $out
   Check 'tampered package: installed version untouched and running' ((Status).version -eq $OldVer -and (Svc).Status -eq 'Running')
 
