@@ -53,9 +53,14 @@ pub fn raise(dir: &Path, key: &str, title: &str, msg: &str, popup: bool, force: 
         map.insert(key.to_string(), now);
     }
     log_warn!("ALERT: {title} — {}", msg.replace('\n', " "));
-    write_alert_file(dir, title, msg);
-    // The tray applet picks this up (the service has no desktop to show anything on).
-    crate::status::push_alert(dir, if force { "crit" } else { "warn" }, title, msg, now_ms());
+    // v2.4: from the engine thread the two file writes go to the disk worker (a hung log drive must never stall
+    // plug control); everywhere else they happen right here as before.
+    let (d, t, m, ts) = (dir.to_path_buf(), title.to_string(), msg.to_string(), now_ms());
+    crate::workers::offload(move || {
+        write_alert_file(&d, &t, &m);
+        // The tray applet picks this up (the service has no desktop to show anything on).
+        crate::status::push_alert(&d, if force { "crit" } else { "warn" }, &t, &m, ts);
+    });
     if (popup || force) && POPUPS.load(std::sync::atomic::Ordering::Relaxed) {
         let (t, m) = (title.to_string(), msg.to_string());
         let _ = std::thread::Builder::new().name("alert".into()).spawn(move || message_box(&t, &m));

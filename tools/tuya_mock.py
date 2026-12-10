@@ -104,7 +104,7 @@ class Mock:
                 if raw is None: return
                 st = self.load()
                 mode = st.get("mode", "normal")
-                if mode == "drop": return
+                if mode == "drop": self.log(ev="drop"); return
                 if mode == "silent": time.sleep(30); return
                 if mode == "slow": time.sleep(float(st.get("delay", 3)))
                 hk = None if self.ver < 3.4 else (self.key if sess is self.key or raw_is_neg(raw) else sess)

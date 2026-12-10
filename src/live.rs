@@ -37,16 +37,41 @@ pub struct PlugLive {
     /// manual hold: None = automatic
     pub hold: Option<bool>,
     pub poll_secs: u64,
+    /// Always-On supervisor (keepon.rs): state label, restores in the last 30 min, switch failures in a row, seconds unreachable
+    pub always_on: String,
+    pub ao_restores: u32,
+    pub ao_fails: u32,
+    pub ao_offline_secs: Option<u64>,
 }
 
+/// State shared by the settings channel (ctl thread) and the publishers (disk thread / engine pulse).
+/// The lock is only ever held to copy or assign these two values, never across file I/O.
+#[derive(Default)]
+pub struct UiState {
+    pub last_apply: Value,
+    /// text of the last REJECTED config.ini edit (None = the file on disk is the one in use); shown by the dashboard
+    pub config_error: Option<String>,
+}
+pub type Ui = std::sync::Arc<std::sync::Mutex<UiState>>;
+pub fn ui_get(ui: &Ui) -> (Value, Option<String>) {
+    let g = ui.lock().unwrap_or_else(|e| e.into_inner());
+    (g.last_apply.clone(), g.config_error.clone())
+}
+
+/// live.js publisher (sample ring + snapshot rendering).  Owned by the disk thread.
 pub struct Live {
     pub nonce: String,
     started: u64,
     ring: VecDeque<Value>,
+    pub ui: Ui,
+}
+
+/// Dashboard settings requests (`settings_request.json`).  Owned by the ctl thread; shares the nonce and `ui` with
+/// the `Live` it was made from.
+pub struct Requests {
+    nonce: String,
     last_id: u64,
-    pub last_apply: Value,
-    /// text of the last REJECTED config.ini edit (None = the file on disk is the one in use); shown by the dashboard
-    pub config_error: Option<String>,
+    pub ui: Ui,
 }
 
 pub fn request_path(log_dir: &Path) -> PathBuf { log_dir.join("control").join(REQUEST_FILE) }
@@ -60,8 +85,11 @@ fn ct_eq(a: &str, b: &str) -> bool {
 
 impl Live {
     pub fn new(now: u64) -> Live {
-        Live { nonce: hex(&crate::tuya::random_bytes::<16>()), started: now, ring: VecDeque::new(), last_id: 0, last_apply: Value::Null, config_error: None }
+        Live { nonce: hex(&crate::tuya::random_bytes::<16>()), started: now, ring: VecDeque::new(), ui: Default::default() }
     }
+
+    /// The request handler that belongs to this publisher (same nonce, same UI state).
+    pub fn requests(&self) -> Requests { Requests { nonce: self.nonce.clone(), last_id: 0, ui: self.ui.clone() } }
 
     pub fn push_sample(&mut self, t: u64, pct: Option<u8>, d: &BattDetail, plugs: &[PlugLive]) {
         let pw = |i: usize| plugs.iter().find(|p| p.index as usize == i).and_then(|p| p.power_w).map(|w| json!(w)).unwrap_or(Value::Null);
@@ -82,16 +110,44 @@ impl Live {
         Value::Object(m)
     }
 
+    /// Atomically publish the snapshot.  Errors are returned (never fatal).
+    pub fn write(&self, cfg: &Config, snap: Value) -> Result<(), String> {
+        let mut doc = snap;
+        doc["v"] = json!(1);
+        doc["nonce"] = json!(self.nonce);
+        doc["started"] = json!(self.started);
+        doc["settings"] = Self::settings_snapshot(cfg);
+        let (last_apply, config_error) = ui_get(&self.ui);
+        doc["config_error"] = json!(config_error);
+        doc["alerts"] = json!(crate::status::alerts_limited(&cfg.log_dir, 0, 100).iter().rev()
+            .map(|a| json!({ "id": a.id, "ts": a.ts, "sev": a.sev, "title": a.title, "msg": a.msg })).collect::<Vec<_>>());
+        doc["apply"] = last_apply;
+        doc["ring"] = Value::Array(self.ring.iter().cloned().collect());
+        let body = doc.to_string().replace('\u{2028}', "\\u2028").replace('\u{2029}', "\\u2029");
+        // The dashboard loads control/tray_live.js too; until the tray applet has written it, publish an empty stub
+        // so the browser does not log a "file not found" error on every refresh.
+        let tl = cfg.log_dir.join("control").join("tray_live.js");
+        if !tl.exists() {
+            let _ = std::fs::create_dir_all(cfg.log_dir.join("control"));
+            let _ = std::fs::write(&tl, "window.BT_TRAY=null;\n");
+        }
+        write_replace(&cfg.log_dir.join(LIVE_FILE), &format!("window.BT_LIVE={body};\n"))
+    }
+}
+
+impl Requests {
+    fn set_apply(&self, v: Value) { self.ui.lock().unwrap_or_else(|e| e.into_inner()).last_apply = v; }
+
     /// Handle a pending settings request.  Returns true when config.ini was changed.
-    pub fn process_requests(&mut self, cfg: &Config, now: u64) -> bool {
+    pub fn process(&mut self, cfg: &Config, now: u64) -> bool {
         let path = request_path(&cfg.log_dir);
         let Ok(meta) = std::fs::metadata(&path) else { return false };
         let oversized = meta.len() > MAX_REQUEST_BYTES;
         let text = if oversized { String::new() } else { std::fs::read_to_string(&path).unwrap_or_default() };
         let _ = std::fs::remove_file(&path); // consumed (also when invalid): a request is only ever processed once
-        let fail = |this: &mut Live, id: u64, msg: String, code: &str| {
+        let fail = |this: &mut Requests, id: u64, msg: String, code: &str| {
             crate::log_warn!("[{code}] settings request refused: {msg}");
-            this.last_apply = json!({ "id": id, "ts": now, "ok": false, "applied": [], "errors": [msg] });
+            this.set_apply(json!({ "id": id, "ts": now, "ok": false, "applied": [], "errors": [msg] }));
             false
         };
         if oversized { return fail(self, 0, "request file too large".into(), "BT-K310"); }
@@ -119,7 +175,7 @@ impl Live {
         }
         if !errors.is_empty() {
             crate::log_warn!("[BT-K310] settings request refused: {}", errors.join("; "));
-            self.last_apply = json!({ "id": id, "ts": now, "ok": false, "applied": [], "errors": errors });
+            self.set_apply(json!({ "id": id, "ts": now, "ok": false, "applied": [], "errors": errors }));
             return false;
         }
         // Manual holds: applied first (all validated already), independent of config.ini.
@@ -136,7 +192,7 @@ impl Live {
             applied.extend(holds.iter().map(|(k, v)| json!([k, v])));
         }
         if changes.is_empty() {
-            self.last_apply = json!({ "id": id, "ts": now, "ok": true, "applied": applied, "errors": [] });
+            self.set_apply(json!({ "id": id, "ts": now, "ok": true, "applied": applied, "errors": [] }));
             return false;
         }
         let mut cfg_text = match Config::read_text(&cfg.path) { Ok(t) => t, Err(e) => return fail(self, id, e, "BT-K310") };
@@ -148,35 +204,13 @@ impl Live {
             Ok(_) => {
                 crate::log_info!("⚙  Settings applied from the dashboard: {}", changes.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(", "));
                 applied.extend(changes.iter().map(|(k, v)| json!([k, v])));
-                self.last_apply = json!({ "id": id, "ts": now, "ok": true, "applied": applied, "errors": [] });
+                self.set_apply(json!({ "id": id, "ts": now, "ok": true, "applied": applied, "errors": [] }));
                 true
             }
             Err(e) => fail(self, id, format!("not applied - the combination is invalid: {e}"), "BT-K310"),
         }
     }
 
-    /// Atomically publish the snapshot.  Errors are returned (never fatal).
-    pub fn write(&self, cfg: &Config, snap: Value) -> Result<(), String> {
-        let mut doc = snap;
-        doc["v"] = json!(1);
-        doc["nonce"] = json!(self.nonce);
-        doc["started"] = json!(self.started);
-        doc["settings"] = Self::settings_snapshot(cfg);
-        doc["config_error"] = json!(self.config_error);
-        doc["alerts"] = json!(crate::status::alerts_limited(&cfg.log_dir, 0, 100).iter().rev()
-            .map(|a| json!({ "id": a.id, "ts": a.ts, "sev": a.sev, "title": a.title, "msg": a.msg })).collect::<Vec<_>>());
-        doc["apply"] = self.last_apply.clone();
-        doc["ring"] = Value::Array(self.ring.iter().cloned().collect());
-        let body = doc.to_string().replace('\u{2028}', "\\u2028").replace('\u{2029}', "\\u2029");
-        // The dashboard loads control/tray_live.js too; until the tray applet has written it, publish an empty stub
-        // so the browser does not log a "file not found" error on every refresh.
-        let tl = cfg.log_dir.join("control").join("tray_live.js");
-        if !tl.exists() {
-            let _ = std::fs::create_dir_all(cfg.log_dir.join("control"));
-            let _ = std::fs::write(&tl, "window.BT_TRAY=null;\n");
-        }
-        write_replace(&cfg.log_dir.join(LIVE_FILE), &format!("window.BT_LIVE={body};\n"))
-    }
 }
 
 /// Atomically replace `path` (write `<path>.tmp`, rename over it).  On Windows the rename can fail for a moment when
@@ -215,39 +249,41 @@ mod tests {
     #[test]
     fn applies_valid_request_and_refuses_everything_else() {
         let (cfg, d) = setup("apply");
-        let mut l = Live::new(1000);
-        assert_eq!(l.nonce.len(), 32);
+        let live = Live::new(1000);
+        assert_eq!(live.nonce.len(), 32);
+        let mut l = live.requests();
+        let ap = |l: &Requests| ui_get(&l.ui).0;
         // wrong nonce
         req(&cfg, "0000", 1, 1000, &[("SMART_CHARGING_AUTOMATION.turn_off_above", "80")]);
-        assert!(!l.process_requests(&cfg, 1000)); assert_eq!(l.last_apply["ok"], false);
+        assert!(!l.process(&cfg, 1000)); assert_eq!(ap(&l)["ok"], false);
         assert!(!request_path(&cfg.log_dir).exists(), "request consumed even when refused");
         assert!(std::fs::read_to_string(&cfg.path).unwrap().contains("turn_off_above = 75"));
         // good request
-        let n = l.nonce.clone();
+        let n = live.nonce.clone();
         req(&cfg, &n, 2, 1000, &[("SMART_CHARGING_AUTOMATION.turn_off_above", "80"), ("VISUALIZER.live_interval_seconds", "10"), ("TRAY.font", "Georgia")]);
-        assert!(l.process_requests(&cfg, 1005));
+        assert!(l.process(&cfg, 1005));
         let t = std::fs::read_to_string(&cfg.path).unwrap();
         assert!(t.contains("turn_off_above = 80") && t.contains("live_interval_seconds = 10") && !t.contains("Georgia"), "tray keys are not written to config.ini");
         assert!(t.contains("local_key = SECRET;#KEY"), "secrets untouched");
-        assert_eq!(l.last_apply["ok"], true); assert_eq!(l.last_apply["applied"].as_array().unwrap().len(), 2);
+        assert_eq!(ap(&l)["ok"], true); assert_eq!(ap(&l)["applied"].as_array().unwrap().len(), 2);
         // replay
         req(&cfg, &n, 2, 1000, &[("SMART_CHARGING_AUTOMATION.turn_off_above", "90")]);
-        assert!(!l.process_requests(&cfg, 1006)); assert!(std::fs::read_to_string(&cfg.path).unwrap().contains("turn_off_above = 80"));
+        assert!(!l.process(&cfg, 1006)); assert!(std::fs::read_to_string(&cfg.path).unwrap().contains("turn_off_above = 80"));
         // dangerous / unknown key
         for key in ["SMART_PLUG_1.local_key", "ARCHIVAL.seven_zip_path", "SMART_PLUG_1.ip_address", "NOPE.x"] {
             req(&cfg, &n, 10 + key.len() as u64, 1000, &[(key, "evil"), ("DAEMON.log_level", "debug")]);
-            assert!(!l.process_requests(&cfg, 1010), "{key}");
+            assert!(!l.process(&cfg, 1010), "{key}");
             assert!(!std::fs::read_to_string(&cfg.path).unwrap().contains("evil") && !std::fs::read_to_string(&cfg.path).unwrap().contains("debug"), "all-or-nothing for {key}");
         }
         // invalid combination rejected by the real parser, file untouched
         req(&cfg, &n, 100, 1000, &[("SMART_CHARGING_AUTOMATION.turn_on_below", "90")]);
-        assert!(!l.process_requests(&cfg, 1020)); assert!(l.last_apply["errors"][0].as_str().unwrap().contains("invalid"), "{}", l.last_apply);
+        assert!(!l.process(&cfg, 1020)); assert!(ap(&l)["errors"][0].as_str().unwrap().contains("invalid"), "{}", ap(&l));
         assert!(std::fs::read_to_string(&cfg.path).unwrap().contains("turn_on_below = 15"));
         // too old, too big, garbage
         req(&cfg, &n, 101, 100, &[("DAEMON.log_level", "debug")]);
-        assert!(!l.process_requests(&cfg, 5000));
-        std::fs::write(request_path(&cfg.log_dir), "x".repeat(20000)).unwrap(); assert!(!l.process_requests(&cfg, 5000));
-        std::fs::write(request_path(&cfg.log_dir), "not json").unwrap(); assert!(!l.process_requests(&cfg, 5000));
+        assert!(!l.process(&cfg, 5000));
+        std::fs::write(request_path(&cfg.log_dir), "x".repeat(20000)).unwrap(); assert!(!l.process(&cfg, 5000));
+        std::fs::write(request_path(&cfg.log_dir), "not json").unwrap(); assert!(!l.process(&cfg, 5000));
         let _ = d;
     }
     #[test]

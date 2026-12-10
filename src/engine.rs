@@ -11,16 +11,22 @@
 //!
 //! The UI thread talks to the engine through `Event`s and the `Shared` state;
 //! the engine has no Win32 dependency, so it runs (and is tested) on Linux too.
+//!
+//! v2.4: the engine thread does NO file I/O (see workers.rs): records/status/live files go to the `disk` worker,
+//! control-file and config.ini reads come from the `ctl` thread as `Event::Ctl`.  Plug polls run on detached threads
+//! that the engine waits for with a hard deadline, so nothing outside the engine can stall charging or keep-on.
 
 use std::path::PathBuf;
 use crate::alerts;
 use crate::battery::{self, BatteryStatus};
 use crate::charging::{self, ChargerState, Decision, Params};
-use crate::config::{Config, ConfigWatcher, PlugCfg, Reload};
+use crate::config::{Config, PlugCfg, Reload};
 use crate::plug::{self, Reading};
 use crate::records::*;
 use crate::status;
 use crate::storage::{Storage, Stream};
+use crate::keepon::{KeepOn, Note, Observation};
+use crate::workers::{Ctl, Disk, DiskCtx};
 use crate::timeutil::now_unix;
 use crate::tuya::{probe_version, Version};
 use crate::{log_crit, log_debug, log_error, log_info, log_warn};
@@ -80,6 +86,8 @@ pub enum Event {
     SwitchDone(SwitchResult),
     /// the LAN rescue located a plug at `ip` (see rescue.rs)
     PlugFound { plug: u8, ip: String },
+    /// control.json / config.ini / poll-now, delivered by the ctl thread (workers.rs)
+    Ctl(Ctl),
 }
 
 pub struct Shared {
@@ -139,10 +147,8 @@ struct PlugRt {
     last_relay: bool,
     /// when this plug was last polled (drives per-plug `poll_seconds`)
     last_poll: Option<Instant>,
-    /// consecutive failed keep-on re-enable attempts
-    keepon_fails: u32,
-    /// times keep-on had to switch this plug back ON recently (flap detection)
-    interventions: std::collections::VecDeque<Instant>,
+    /// a poll thread that missed its deadline and has not returned yet (never two polls of one plug at a time)
+    polling: Option<(Instant, Receiver<Result<Reading, String>>)>,
     /// when the switch that set `switching` was started (wedge detection, see `SWITCH_WEDGE`)
     switch_started: Option<Instant>,
 }
@@ -161,9 +167,18 @@ const WATCHDOG_RETRY: Duration = Duration::from_secs(20);
 
 /// An interval counts as "due" slightly early so a 60 s plug is not skipped by 30 s tick jitter.
 const DUE_SLACK: Duration = Duration::from_millis(1500);
-/// ≥ this many keep-on interventions within `FLAP_WINDOW` ⇒ something else keeps switching it OFF.
-const FLAP_COUNT: usize = 4;
-const FLAP_WINDOW: Duration = Duration::from_secs(1800);
+/// Extra time a poll thread gets beyond the plug budget before the engine stops waiting for it.
+const POLL_GRACE: Duration = Duration::from_secs(2);
+/// After asking for an immediate charger poll (battery low, plug not polled this tick) the low-battery watchdog
+/// waits this long for the normal path before it acts itself.
+const CHARGER_POLL_GRACE: Duration = Duration::from_secs(15);
+/// A disk job running longer than this means the log drive is stuck (logged once it recovers, shown in status).
+const DISK_STUCK: Duration = Duration::from_secs(120);
+fn disk_stuck() -> Duration {
+    #[cfg(debug_assertions)]
+    if let Some(n) = std::env::var("BT_TEST_DISK_STUCK_SECS").ok().and_then(|v| v.parse::<u64>().ok()) { return Duration::from_secs(n); }
+    DISK_STUCK
+}
 
 fn is_due(last: Option<Instant>, every: Duration) -> bool {
     last.map(|t| t.elapsed() + DUE_SLACK >= every).unwrap_or(true)
@@ -178,9 +193,18 @@ pub struct Engine {
     sh: Arc<Shared>,
     rx: Receiver<Event>,
     tx: Sender<Event>,
-    storage: Storage,
-    watcher: ConfigWatcher,
+    disk: Disk,
     plugs: [PlugRt; 2],
+    /// the Always-On supervisor of each plug (keepon.rs) — the single authority for keep_on plugs
+    keepon: [KeepOn; 2],
+    /// cached control.json (holds + keep-on pause), refreshed by the ctl thread
+    ctl: crate::control::Control,
+    /// dashboard nonce + settings result shared with the ctl/disk threads (live.rs)
+    nonce: String,
+    ui: crate::live::Ui,
+    /// set when an immediate charger poll was requested because the battery is low (see smart_charge)
+    charger_poll_requested: Option<Instant>,
+    disk_stuck_logged: bool,
     last_flush: Instant,
     last_status: Option<Instant>,
     last_ac: Option<bool>,
@@ -190,7 +214,6 @@ pub struct Engine {
     last_archive: Option<Instant>,
     started: Instant,
     last_batt_rec: Option<Instant>,
-    last_status_pub: Option<(Instant, status::Status)>,
     /// last seen `Gate::generation` (a change = LAN (re)confirmed ⇒ reset per-plug state once)
     net_gen: u32,
     /// keep-on paused until this unix time (0 = not paused); from control.json
@@ -199,16 +222,11 @@ pub struct Engine {
     holds: [Option<bool>; 2],
     /// detailed battery data (rate/voltage/capacity) of the current cycle
     detail: crate::status::BattDetail,
-    live: crate::live::Live,
-    /// FAST LANE state (see `fast_lane`): fingerprints of the two files other programs write to control us
-    ctl_sig: (FileSig, FileSig),
     /// last published values, reused by the 5 s "pulse" (`live_now.js`) between full cycles
     last_live: Option<(status::Status, Vec<crate::live::PlugLive>)>,
     last_pulse: Option<Instant>,
     /// last time the low-battery watchdog forced the charger plug ON (spacing / alert de-duplication)
     last_watchdog: Option<Instant>,
-    last_disk_check: Option<Instant>,
-    last_disk_alert: Option<Instant>,
     /// set when the configured log folder was unusable at start: config reloads must keep using the fallback
     log_override: Option<PathBuf>,
     cliff: crate::cliff::Cliff,
@@ -220,19 +238,9 @@ pub struct Engine {
     rescue_running: Arc<AtomicBool>,
     last_rescue: [Option<Instant>; 2],
     last_alias_check: Option<Instant>,
-    /// plug-history backfill (backfill.rs): last gap scan, gaps known at the last scan
-    last_gap_scan: Option<Instant>,
-    known_gaps: usize,
 }
 
-/// (modified time, length) of a file; `None` = file absent.  Two metadata calls per second are the whole cost of the fast lane.
-type FileSig = Option<(std::time::SystemTime, u64)>;
-fn file_sig(p: &std::path::Path) -> FileSig {
-    std::fs::metadata(p).ok().and_then(|m| m.modified().ok().map(|t| (t, m.len())))
-}
-
-/// How often the engine looks at the control files between full cycles.  A dashboard/tray command therefore takes
-/// effect in ≈1 s instead of waiting for the next 30–60 s poll cycle.
+/// Longest the engine sleeps between looks at its event queue (ctl events, switch results, the pulse).
 const FAST_LANE: Duration = Duration::from_secs(1);
 /// How often the small `live_now.js` (battery %, relays, holds, apply result) is refreshed between cycles.
 const PULSE: Duration = Duration::from_secs(5);
@@ -264,16 +272,29 @@ pub fn start(mut cfg: Config, mode: &'static str) -> Result<(Arc<Shared>, Sender
         log_override = Some(fb);
     }
     let storage = Storage::new(&cfg.log_dir).map_err(|e| format!("cannot create log dir {}: {e}", cfg.log_dir.display()))?;
-    let watcher = ConfigWatcher::new(&cfg.path);
+    let cfg_path = cfg.path.clone();
+    // Holds must be known BEFORE the first decision (a plug held OFF must never be switched by an automatic rule in
+    // the first second), so control.json is read once here; afterwards the ctl thread reports changes.
+    let ctl0 = crate::control::read(&cfg.log_dir, now_unix() as u64);
     let sh = Shared::new(cfg, mode);
     let (tx, rx) = channel();
+    crate::logger::start_async();
+    let live = crate::live::Live::new(now_unix() as u64);
+    let (nonce, ui, requests) = (live.nonce.clone(), live.ui.clone(), live.requests());
+    let disk = Disk::start(DiskCtx { storage, live, last_status_pub: None, last_gap_scan: None, known_gaps: 0, last_disk_check: None, last_disk_alert: None })?;
+    crate::workers::spawn_ctl(sh.clone(), tx.clone(), requests, cfg_path, Arc::new(AtomicBool::new(false)))?;
     let engine = Engine {
         sh: sh.clone(),
         rx,
         tx: tx.clone(),
-        storage,
-        watcher,
+        disk,
         plugs: [PlugRt::default(), PlugRt::default()],
+        keepon: [KeepOn::new(), KeepOn::new()],
+        ctl: ctl0,
+        nonce,
+        ui,
+        charger_poll_requested: None,
+        disk_stuck_logged: false,
         last_flush: Instant::now(),
         last_status: None,
         last_ac: None,
@@ -286,24 +307,17 @@ pub fn start(mut cfg: Config, mode: &'static str) -> Result<(Arc<Shared>, Sender
         rescue_running: Arc::new(AtomicBool::new(false)),
         last_rescue: [None, None],
         last_alias_check: None,
-        last_gap_scan: None,
-        known_gaps: 0,
         panics: 0,
         last_archive: None,
         started: Instant::now(),
         last_batt_rec: None,
-        last_status_pub: None,
         net_gen: 0,
         paused_until: 0,
         holds: [None, None],
         detail: Default::default(),
-        live: crate::live::Live::new(now_unix() as u64),
-        ctl_sig: (None, None),
         last_live: None,
         last_pulse: None,
         last_watchdog: None,
-        last_disk_check: None,
-        last_disk_alert: None,
         log_override,
     };
     cleanup_stale_alias(&sh);
@@ -332,7 +346,8 @@ impl Engine {
                 &format!("The monitoring service restarted after an unclean shutdown (crash, power loss or BSOD). Last heartbeat: {last_alive}. Plug states are being re-checked (BT-I002)."), false, false);
             self.sh.charger.lock().unwrap_or_else(|e| e.into_inner()).bypass_debounce = true;
         }
-        let _ = std::fs::write(&m, format!("pid {} started {}\n", std::process::id(), crate::timeutil::local_civil(now_unix()).stamp()));
+        let text = format!("pid {} started {}\n", std::process::id(), crate::timeutil::local_civil(now_unix()).stamp());
+        self.disk.run(move |_| { let _ = std::fs::write(&m, text); });
     }
 
     fn banner(&self, cfg: &Config) {
@@ -364,15 +379,18 @@ impl Engine {
         self.banner(&cfg);
         if self.sh.mode == "service" { crate::ops::refresh_registrations(&cfg); } // keep tray/link registrations pointing at the current log folder
         self.start_marker(&cfg);
-        for h in self.storage.heal_all() {
-            log_warn!("[BT-S402] Healed {}: truncated {} stray byte(s) left by an unclean shutdown", h.file, h.dropped_bytes);
-        }
+        self.disk.run(|d| {
+            for h in d.storage.heal_all() {
+                log_warn!("[BT-S402] Healed {}: truncated {} stray byte(s) left by an unclean shutdown", h.file, h.dropped_bytes);
+            }
+        });
+        self.apply_holds_and_pause(&cfg);
         let mut next_tick = Instant::now();
         loop {
             if self.sh.stop.load(Ordering::Relaxed) {
                 break;
             }
-            // Wake at most FAST_LANE late for anything that arrives as a FILE (dashboard Apply, tray hold buttons).
+            // Wake at least every FAST_LANE: ctl events (holds, Apply, config) arrive as events at any time.
             let wait = next_tick.saturating_duration_since(Instant::now()).min(FAST_LANE);
             match self.rx.recv_timeout(wait) {
                 Ok(Event::Quit) => break,
@@ -382,14 +400,19 @@ impl Engine {
                     self.sh.charger.lock().unwrap_or_else(|e| e.into_inner()).bypass_debounce = true;
                     // The Wi-Fi card may need a while after wake: re-verify the LAN before talking to any plug.
                     self.sh.net.close("resume from sleep/hibernate");
+                    for k in self.keepon.iter_mut() { k.reset(); }
                     next_tick = Instant::now() + RESUME_SETTLE;
                 }
                 Ok(Event::SwitchDone(r)) => self.on_switch_done(r),
                 Ok(Event::PlugFound { plug, ip }) => self.on_plug_found(plug, ip),
+                Ok(Event::Ctl(c)) => {
+                    if self.on_ctl(c) { next_tick = Instant::now(); }
+                }
                 Err(RecvTimeoutError::Timeout) if Instant::now() < next_tick => {
-                    // Between cycles: only the cheap fast lane.  A control change pulls the next cycle forward.
-                    if self.fast_lane() {
-                        next_tick = Instant::now();
+                    if self.last_pulse.map_or(true, |t| t.elapsed() >= PULSE) {
+                        self.last_pulse = Some(Instant::now());
+                        let cfg = self.sh.cfg();
+                        self.pulse(&cfg);
                     }
                 }
                 Err(RecvTimeoutError::Timeout) => {
@@ -414,49 +437,47 @@ impl Engine {
                         let missed = (now - next_tick).as_secs_f64() / interval.as_secs_f64();
                         next_tick += interval * (missed.floor() as u32 + 1);
                     }
+                    // A sooner poll asked for by the Always-On supervisor (reconnect / verify) or by smart charging.
+                    for i in 0..2 {
+                        if let Some(t) = self.keepon[i].next_poll() { if t < next_tick { next_tick = t.max(now + Duration::from_millis(200)); } }
+                    }
+                    if self.charger_poll_requested.map_or(false, |t| t.elapsed() < Duration::from_secs(2)) {
+                        next_tick = next_tick.min(now + Duration::from_secs(1));
+                    }
                 }
                 Err(RecvTimeoutError::Disconnected) => break,
             }
         }
-        self.storage.close();
-        let _ = std::fs::remove_file(self.sh.cfg().log_dir.join(RUN_MARKER));
+        let marker = self.sh.cfg().log_dir.join(RUN_MARKER);
+        self.disk.run(move |_| { let _ = std::fs::remove_file(&marker); });
+        if !self.disk.close(Duration::from_secs(8)) {
+            log_warn!("[BT-S406] the log drive did not finish writing within 8 s at shutdown — some records may be missing");
+        }
         log_info!("Telemetry engine stopped; streams flushed.");
+        crate::logger::flush(Duration::from_secs(3));
     }
 
-    /// FAST LANE: runs about once a second between full cycles and does only cheap work:
-    ///  * if `control/control.json` (holds, keep-on pause) or `control/settings_request.json` changed, report `true`
-    ///    so the engine runs a full cycle NOW (the cycle applies the settings, switches held plugs, rewrites
-    ///    status.json for the tray and live.js for the dashboard).  A newly held plug is also marked "poll me now",
-    ///    otherwise a 60 s plug would only be switched at its next scheduled poll.
-    ///  * every PULSE seconds, refresh `live_now.js` (tiny) so "Refresh" in the dashboard shows current values.
-    fn fast_lane(&mut self) -> bool {
-        let cfg = self.sh.cfg();
-        let sig = (file_sig(&crate::control::path(&cfg.log_dir)), file_sig(&crate::live::request_path(&cfg.log_dir)));
-        // config.ini edited by hand / by the menu (`config set`) / by a dashboard Apply: react within ~1 s, exactly like the
-        // dashboard and hold commands do (parity: all three ways of changing a setting feel the same).
-        let cfg_changed = self.watcher.changed();
-        let pn = cfg.log_dir.join("control").join("poll_now.req");
-        let poll_now = pn.exists() && std::fs::remove_file(&pn).is_ok();
-        if poll_now {
-            log_info!("⟳ Poll now requested from the dashboard");
-            for p in self.plugs.iter_mut() { if !p.switching { p.last_poll = None; } }
-            return true;
-        }
-        if sig != self.ctl_sig || cfg_changed {
-            self.ctl_sig = sig;
-            let ctl = crate::control::read(&cfg.log_dir, now_unix() as u64);
-            for i in 0..2 {
-                if ctl.hold[i] != self.holds[i] && !self.plugs[i].switching {
-                    self.plugs[i].last_poll = None; // poll (and therefore switch) this plug in the very next cycle
-                }
+    /// Handle one message from the ctl thread.  Returns true when the next full cycle should run NOW.
+    fn on_ctl(&mut self, c: Ctl) -> bool {
+        match c {
+            Ctl::PollNow => {
+                log_info!("⟳ Poll now requested from the dashboard");
+                for p in self.plugs.iter_mut() { if !p.switching { p.last_poll = None; } }
+                true
             }
-            return true;
+            Ctl::Control(ctl) => {
+                for i in 0..2 {
+                    if ctl.hold[i] != self.holds[i] && !self.plugs[i].switching {
+                        self.plugs[i].last_poll = None; // poll (and therefore switch) this plug in the very next cycle
+                    }
+                }
+                self.ctl = ctl;
+                let cfg = self.sh.cfg();
+                self.apply_holds_and_pause(&cfg);
+                true
+            }
+            Ctl::Config(r) => { self.reload_config(r); true }
         }
-        if self.last_pulse.map_or(true, |t| t.elapsed() >= PULSE) {
-            self.last_pulse = Some(Instant::now());
-            self.pulse(&cfg);
-        }
-        false
     }
 
     /// Small, frequently refreshed companion of live.js: `window.BT_NOW`.  Carries only what changes quickly or must
@@ -465,19 +486,24 @@ impl Engine {
         let Some((st, plugs)) = &self.last_live else { return };
         let b = if cfg.battery_enabled { battery::read() } else { None };
         let (valid, pct, ac, charging) = match &b { Some(b) if !b.unknown() => (true, b.pct, b.ac, b.charging), _ => (st.battery_valid, st.pct, st.ac, st.charging) };
+        let (apply, config_error) = crate::live::ui_get(&self.ui);
         let doc = serde_json::json!({
-            "v": 1, "ts": now_unix() as u64, "nonce": self.live.nonce,
+            "v": 1, "ts": now_unix() as u64, "nonce": self.nonce,
             "battery": { "valid": valid, "pct": pct, "ac": ac, "charging": charging },
             "keep_on_paused_until": st.keep_on_paused_until,
-            "apply": self.live.last_apply, "config_error": self.live.config_error,
+            "apply": apply, "config_error": config_error,
             "plugs": plugs.iter().map(|p| serde_json::json!({ "index": p.index, "online": p.online, "checked": p.checked, "relay": p.relay, "power_w": p.power_w,
-                "hold": match self.holds[(p.index as usize).saturating_sub(1).min(1)] { Some(true) => "on", Some(false) => "off", None => "auto" } })).collect::<Vec<_>>(),
+                "hold": match self.holds[(p.index as usize).saturating_sub(1).min(1)] { Some(true) => "on", Some(false) => "off", None => "auto" },
+                "always_on": self.keepon[(p.index as usize).saturating_sub(1).min(1)].state().label() })).collect::<Vec<_>>(),
+            "disk_ok": self.disk.busy_for().map_or(true, |d| d < disk_stuck()),
         });
         let body = doc.to_string().replace('\u{2028}', "\\u2028").replace('\u{2029}', "\\u2029");
         let path = cfg.log_dir.join("live_now.js");
-        if let Err(e) = crate::live::write_replace(&path, &format!("window.BT_NOW={body};\n")) {
-            crate::logger::log_limited(crate::logger::Level::Warn, "pulse-write", Duration::from_secs(600), &format!("[BT-S401] cannot write live_now.js: {e}"));
-        }
+        self.disk.run(move |_| {
+            if let Err(e) = crate::live::write_replace(&path, &format!("window.BT_NOW={body};\n")) {
+                crate::logger::log_limited(crate::logger::Level::Warn, "pulse-write", Duration::from_secs(600), &format!("[BT-S401] cannot write live_now.js: {e}"));
+            }
+        });
     }
 
     fn cycle(&mut self) {
@@ -491,12 +517,8 @@ impl Engine {
             }
         }
         let ts = now_unix();
-        self.reload_config();
-        // settings pressed in the dashboard (validated, all-or-nothing); apply immediately when accepted
-        if self.live.process_requests(&self.sh.cfg(), ts as u64) {
-            self.reload_config();
-        }
         let cfg = self.sh.cfg();
+        self.disk_health();
 
         // ── 1. battery ───────────────────────────────────────────────────────
         let batt = if cfg.battery_enabled { battery::read() } else { None };
@@ -509,9 +531,8 @@ impl Engine {
             // The engine may tick faster than the battery interval (a plug with a short poll_seconds).
             if is_due(self.last_batt_rec, Duration::from_secs(cfg.poll_secs)) {
                 self.last_batt_rec = Some(Instant::now());
-                if let Err(e) = self.storage.append(Stream::Battery, ts, &BatteryRec { ts, pct, flags }.encode()) {
-                    write_err("battery", &e);
-                }
+                let rec = BatteryRec { ts, pct, flags }.encode();
+                self.disk.run(move |d| if let Err(e) = d.storage.append(Stream::Battery, ts, &rec) { write_err("battery", &e); });
             }
             if batt.is_none() && !self.batt_warned {
                 log_warn!("[BT-W702] Battery status unavailable (GetSystemPowerStatus failed) — smart charging paused");
@@ -547,7 +568,11 @@ impl Engine {
                     log_info!("Gauge safety margin cleared (charger connected)");
                 }
                 self.sh.cliff_margin.store(self.cliff.margin(), Ordering::Relaxed);
-                if self.cliff.learned() != self.last_learned { self.last_learned = self.cliff.learned(); save_learned(&cfg.log_dir, self.last_learned); }
+                if self.cliff.learned() != self.last_learned {
+                    self.last_learned = self.cliff.learned();
+                    let (dir, l) = (cfg.log_dir.clone(), self.last_learned);
+                    self.disk.run(move |_| save_learned(&dir, l));
+                }
             }
         }
 
@@ -565,6 +590,7 @@ impl Engine {
                 rt.offline_since = None;
                 rt.last_poll = None;
             }
+            for k in self.keepon.iter_mut() { k.reset(); }
             {
                 // The network was the problem, not the plug: forget failures/backoff accumulated while it was down.
                 let mut st = self.sh.charger.lock().unwrap_or_else(|e| e.into_inner());
@@ -577,25 +603,53 @@ impl Engine {
             }
         }
         let budget = Duration::from_millis(cfg.plug_poll_budget_ms);
-        let sh = &self.sh;
         let switching = [self.plugs[0].switching, self.plugs[1].switching];
-        let due: [bool; 2] = [0, 1].map(|i| is_due(self.plugs[i].last_poll, Duration::from_secs(cfg.plugs[i].interval(cfg.poll_secs))));
-        let results: [Option<Result<Reading, String>>; 2] = std::thread::scope(|s| {
-            let mut handles: [Option<std::thread::ScopedJoinHandle<'_, Result<Reading, String>>>; 2] = [None, None];
-            for i in 0..2 {
-                let pc = &cfg.plugs[i];
-                if pc.is_configured() && !switching[i] && due[i] && net_open {
-                    handles[i] = Some(s.spawn(move || poll_one(sh, pc, budget)));
+        let now_i = Instant::now();
+        let due: [bool; 2] = [0, 1].map(|i| is_due(self.plugs[i].last_poll, Duration::from_secs(cfg.plugs[i].interval(cfg.poll_secs)))
+            || self.keepon[i].next_poll().map_or(false, |t| now_i + DUE_SLACK >= t));
+        // A poll thread that missed an earlier deadline: collect it if it has finished meanwhile (its result is stale
+        // and dropped), otherwise leave this plug alone until it returns — never two polls of one plug at once.
+        for i in 0..2 {
+            if let Some((t, rx)) = &self.plugs[i].polling {
+                match rx.try_recv() {
+                    Ok(_) | Err(std::sync::mpsc::TryRecvError::Disconnected) => { self.plugs[i].polling = None; }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => {
+                        crate::logger::log_limited(crate::logger::Level::Warn, &format!("poll-stuck-{i}"), Duration::from_secs(600),
+                            &format!("[BT-P102] a poll of plug {} has not returned for {} s (left running in the background; the plug is skipped until it does)", i + 1, t.elapsed().as_secs()));
+                    }
                 }
             }
-            let mut out = [None, None];
-            for i in 0..2 {
-                if let Some(h) = handles[i].take() {
-                    out[i] = Some(h.join().unwrap_or_else(|_| Err("poll thread panicked".into())));
+        }
+        let mut pending: [Option<Receiver<Result<Reading, String>>>; 2] = [None, None];
+        for i in 0..2 {
+            let pc = &cfg.plugs[i];
+            if pc.is_configured() && !switching[i] && due[i] && net_open && self.plugs[i].polling.is_none() {
+                let (ptx, prx) = channel();
+                let (sh, pc) = (self.sh.clone(), pc.clone());
+                let ok = std::thread::Builder::new().name(format!("poll{}", i + 1)).stack_size(256 * 1024).spawn(move || {
+                    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| poll_one(&sh, &pc, budget)))
+                        .unwrap_or_else(|_| Err("poll thread panicked".into()));
+                    let _ = ptx.send(r);
+                }).is_ok();
+                if ok { pending[i] = Some(prx); }
+            }
+        }
+        // HARD DEADLINE: a poll that is not back by budget + grace (ARP lookup or socket stuck in the OS) is reported
+        // as a timeout and left to finish on its own; the cycle — and with it charging and keep-on — goes on.
+        let deadline = poll_started + budget + POLL_GRACE;
+        let mut results: [Option<Result<Reading, String>>; 2] = [None, None];
+        for i in 0..2 {
+            if let Some(rx) = pending[i].take() {
+                match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+                    Ok(r) => results[i] = Some(r),
+                    Err(RecvTimeoutError::Timeout) => {
+                        results[i] = Some(Err("[BT-P102] timed out (poll did not finish within its deadline)".into()));
+                        self.plugs[i].polling = Some((poll_started, rx));
+                    }
+                    Err(RecvTimeoutError::Disconnected) => results[i] = Some(Err("poll thread ended without a result".into())),
                 }
             }
-            out
-        });
+        }
 
         let mut last = *self.sh.last_read.lock().unwrap_or_else(|e| e.into_inner());
         for i in 0..2 {
@@ -613,6 +667,9 @@ impl Engine {
                 // the plug was unreachable, which we did not even try to find out).
                 last[i] = None;
                 continue;
+            }
+            if results[i].is_none() && !switching[i] {
+                continue; // an earlier poll of this plug is still stuck in the OS: nothing new to record
             }
             let rt = &mut self.plugs[i];
             match &results[i] {
@@ -635,10 +692,9 @@ impl Engine {
                         rt.last_relay = relay;
                     }
                     last[i] = Some(*r);
-                    let rec = plug::record_from_reading(ts, r, rt.last_relay);
-                    if let Err(e) = self.storage.append(stream, ts, &rec.encode()) {
-                        write_err(&format!("plug{}", pc.index), &e);
-                    }
+                    let rec = plug::record_from_reading(ts, r, rt.last_relay).encode();
+                    let n = pc.index;
+                    self.disk.run(move |d| if let Err(e) = d.storage.append(stream, ts, &rec) { write_err(&format!("plug{n}"), &e); });
                 }
                 Some(Err(e)) => {
                     rt.fails += 1;
@@ -650,10 +706,9 @@ impl Engine {
                         log_debug!("Plug {} still unreachable ({} polls): {e}", pc.index, rt.fails);
                     }
                     last[i] = None;
-                    let rec = PlugRec::offline(ts, rt.last_relay);
-                    if let Err(e) = self.storage.append(stream, ts, &rec.encode()) {
-                        write_err(&format!("plug{}", pc.index), &e);
-                    }
+                    let rec = PlugRec::offline(ts, rt.last_relay).encode();
+                    let n = pc.index;
+                    self.disk.run(move |d| if let Err(e) = d.storage.append(stream, ts, &rec) { write_err(&format!("plug{n}"), &e); });
                     if e.contains("[BT-P108]") {
                         // wrong device at this IP: say so loudly, but only for THIS plug
                         alerts::raise(&cfg.log_dir, &format!("identity-{}", pc.index), "Battery Telemetry — wrong device at a plug's IP",
@@ -673,8 +728,8 @@ impl Engine {
                 None => {
                     // Switch in progress: mirror the commanded relay state, keep last electricals.
                     if let Some(r) = last[i] {
-                        let rec = plug::record_from_reading(ts, &r, rt.last_relay);
-                        let _ = self.storage.append(stream, ts, &rec.encode());
+                        let rec = plug::record_from_reading(ts, &r, rt.last_relay).encode();
+                        self.disk.run(move |d| { let _ = d.storage.append(stream, ts, &rec); });
                     }
                 }
             }
@@ -699,16 +754,16 @@ impl Engine {
         }
 
         self.watchdogs(&cfg, batt.as_ref());
-        self.disk_check(&cfg);
+        { let c = cfg.clone(); self.disk.run(move |d| d.disk_check(&c)); }
         self.rescue_tick(&cfg);
-        self.backfill_tick(&cfg);
+        if cfg.backfill.enabled { let c = cfg.clone(); self.disk.run(move |d| d.backfill_tick(&c)); }
 
         // ── 3b. always-on enforcement (keep_on plugs) ─────────────────────────
         self.keep_on(&cfg, ts as u64, &results);
 
         // ── 4. housekeeping ──────────────────────────────────────────────────
         if cfg.flush_secs == 0 || self.last_flush.elapsed() >= Duration::from_secs(cfg.flush_secs) {
-            self.storage.sync_all();
+            self.disk.run(|d| d.storage.sync_all());
             self.last_flush = Instant::now();
         }
         self.publish_status(&cfg, batt.as_ref(), &last);
@@ -725,11 +780,22 @@ impl Engine {
         }
         if !pc.is_configured() || self.plugs[idx].switching || results[idx].is_none() {
             // not polled this tick (its own interval) or a switch is in flight: never decide blind.
-            // But if the battery is already low say WHY nothing happens (diagnosis aid; once a minute).
-            if b.pct <= crate::cliff::effective(cfg.charge.turn_on_below, cfg.charge.turn_off_above, cfg.charge.emergency_on_below, self.cliff.margin()).0 && pc.is_configured() {
+            let (eff_on, _) = crate::cliff::effective(cfg.charge.turn_on_below, cfg.charge.turn_off_above, cfg.charge.emergency_on_below, self.cliff.margin());
+            let crossing = (b.pct <= eff_on && !b.ac) || (b.pct >= cfg.charge.turn_off_above && b.ac);
+            if crossing && pc.is_configured() && !self.plugs[idx].switching && self.sh.net.is_open() && self.plugs[idx].polling.is_none() {
+                // v2.4 (2026-12-08 07:31 log): the battery crossed a threshold between two charger polls.  Before,
+                // smart charging waited up to a full poll interval and the low-battery watchdog fired a false
+                // "rules did not act" alarm (BT-C209).  Now the charger is polled right away (≈1 s) and decided on
+                // that fresh reading; the watchdog only steps in if this did not work within CHARGER_POLL_GRACE.
+                if self.charger_poll_requested.map_or(true, |t| t.elapsed() > CHARGER_POLL_GRACE) {
+                    log_info!("[BT-C210] battery {}% crossed a charging threshold between charger polls - polling the charger now", b.pct);
+                    self.charger_poll_requested = Some(Instant::now());
+                    self.plugs[idx].last_poll = None;
+                }
+            } else if b.pct <= eff_on && pc.is_configured() {
                 crate::logger::log_limited(crate::logger::Level::Warn, "smart-wait", Duration::from_secs(60),
-                    &format!("[BT-C210] battery {}% ≤ {}% but smart charging is waiting: {}", b.pct, cfg.charge.turn_on_below,
-                        if self.plugs[idx].switching { "a switch command to the charger plug is still in progress" } else { "the charger plug was not polled in this cycle (LAN gate closed or poll not due)" }));
+                    &format!("[BT-C210] battery {}% ≤ {}% but smart charging is waiting: {}", b.pct, eff_on,
+                        if self.plugs[idx].switching { "a switch command to the charger plug is still in progress" } else { "the charger plug cannot be polled right now (LAN gate closed or an earlier poll is stuck)" }));
             }
             return;
         }
@@ -797,6 +863,8 @@ impl Engine {
         if b.ac || b.pct > crate::cliff::effective(cfg.charge.turn_on_below, cfg.charge.turn_off_above, cfg.charge.emergency_on_below, self.cliff.margin()).0 { return; }
         let relay = self.sh.last_read.lock().unwrap_or_else(|e| e.into_inner())[idx].and_then(|r| r.relay);
         if relay != Some(false) { return; }
+        // the normal path asked for an immediate charger poll moments ago: give it CHARGER_POLL_GRACE to act first
+        if self.charger_poll_requested.map_or(false, |t| t.elapsed() < CHARGER_POLL_GRACE) { return; }
         if self.last_watchdog.map_or(false, |t| t.elapsed() < WATCHDOG_RETRY) { return; }
         let first = self.last_watchdog.map_or(true, |t| t.elapsed() > Duration::from_secs(900));
         self.last_watchdog = Some(Instant::now());
@@ -809,27 +877,10 @@ impl Engine {
         self.start_switch(cfg, idx, true, emergency, SwitchKind::Charger);
     }
 
-    /// Free-space guard for the log drive: every 10 minutes; alert (at most every 6 h, via alerts::raise) below the limit.
-    fn disk_check(&mut self, cfg: &Config) {
-        if cfg.low_disk_mb == 0 || self.last_disk_check.map_or(false, |t| t.elapsed() < Duration::from_secs(600)) { return; }
-        self.last_disk_check = Some(Instant::now());
-        let Some(free) = crate::maint::free_bytes(&cfg.log_dir) else { return };
-        let mb = free / (1024 * 1024);
-        if mb < cfg.low_disk_mb {
-            log_warn!("[BT-S404] only {mb} MB free on the drive holding {} (limit {} MB)", cfg.log_dir.display(), cfg.low_disk_mb);
-            if self.last_disk_alert.map_or(false, |t| t.elapsed() < Duration::from_secs(6 * 3600)) { return; }
-            self.last_disk_alert = Some(Instant::now());
-            alerts::raise(&cfg.log_dir, "low-disk", "💾 Battery Telemetry — low disk space",
-                &format!("Only {mb} MB free on the drive that holds the logs ({}). Free some space or move the log folder (BT-S404).", cfg.log_dir.display()), false, false);
-        }
-    }
-
-    /// MANUAL HOLDS.  `control.json` may hold `hold1`/`hold2` = "on"|"off".  A held plug is switched
-    /// to the held state immediately (retried at every poll while it differs) and is then excluded
-    /// from smart charging and keep-on until the hold is set back to automatic.  A hold never
-    /// expires by itself and survives service restarts (it lives in control.json).
-    fn manual_holds(&mut self, cfg: &Config, ts: u64, batt: Option<&BatteryStatus>, results: &[Option<Result<Reading, String>>; 2]) {
-        let ctl = crate::control::read(&cfg.log_dir, ts);
+    /// Apply a (new) control.json: log hold / pause transitions, reset what a transition invalidates.  Called at start
+    /// and whenever the ctl thread reports a change.  Never touches the disk.
+    fn apply_holds_and_pause(&mut self, cfg: &Config) {
+        let ctl = self.ctl;
         for i in 0..2 {
             let pc = &cfg.plugs[i];
             let want = ctl.hold[i];
@@ -847,10 +898,29 @@ impl Engine {
                     }
                 }
                 self.holds[i] = want;
-                self.plugs[i].keepon_fails = 0;
-                self.plugs[i].interventions.clear();
+                self.keepon[i].reset();
+                if !self.plugs[i].switching { self.plugs[i].last_poll = None; }
             }
-            let Some(on) = want else { continue };
+        }
+        let until = ctl.keep_on_pause_until;
+        if until != self.paused_until {
+            if until > 0 {
+                log_info!("[BT-I003] Keep-on PAUSED until {} (control.json)", crate::timeutil::local_civil(until.min(u32::MAX as u64) as u32).stamp());
+            } else if self.paused_until > 0 {
+                log_info!("[BT-I003] Keep-on pause ended — enforcement active again");
+            }
+            self.paused_until = until;
+        }
+    }
+
+    /// MANUAL HOLDS.  `control.json` may hold `hold1`/`hold2` = "on"|"off".  A held plug is switched
+    /// to the held state immediately (retried at every poll while it differs) and is then excluded
+    /// from smart charging and keep-on until the hold is set back to automatic.  A hold never
+    /// expires by itself and survives service restarts (it lives in control.json).
+    fn manual_holds(&mut self, cfg: &Config, _ts: u64, batt: Option<&BatteryStatus>, results: &[Option<Result<Reading, String>>; 2]) {
+        for i in 0..2 {
+            let pc = &cfg.plugs[i];
+            let Some(on) = self.holds[i] else { continue };
             if !pc.is_configured() || self.plugs[i].switching {
                 continue;
             }
@@ -873,52 +943,62 @@ impl Engine {
         }
     }
 
-    /// ALWAYS-ON enforcement.  Runs right after the plugs were polled, so a relay found OFF is
-    /// switched back ON in the same cycle (no debounce; the poll interval is the only delay).
-    /// A deliberate manual shut-off is possible via `battery_telemetry keepon pause <minutes>`.
-    fn keep_on(&mut self, cfg: &Config, ts: u64, results: &[Option<Result<Reading, String>>; 2]) {
-        let ctl = crate::control::read(&cfg.log_dir, ts);
-        if ctl.keep_on_pause_until != self.paused_until {
-            if ctl.keep_on_pause_until > 0 {
-                log_info!("[BT-I003] Keep-on PAUSED until {} (control.json)", crate::timeutil::local_civil(ctl.keep_on_pause_until.min(u32::MAX as u64) as u32).stamp());
-            } else if self.paused_until > 0 {
-                log_info!("[BT-I003] Keep-on pause ended — enforcement active again");
-            }
-            self.paused_until = ctl.keep_on_pause_until;
+    fn keepon_ctx(&self, cfg: &Config, i: usize) -> crate::keepon::Ctx {
+        let pc = &cfg.plugs[i];
+        crate::keepon::Ctx {
+            enabled: pc.is_configured() && pc.keep_on,
+            held: self.holds[i].is_some(),
+            paused: self.paused_until > now_unix() as u64,
+            switching: self.plugs[i].switching,
+            interval: Duration::from_secs(pc.interval(cfg.poll_secs)),
         }
-        for i in 0..2 {
-            let pc = &cfg.plugs[i];
-            if !pc.is_configured() || !pc.keep_on || self.holds[i].is_some() {
-                continue; // (a held plug is handled by manual_holds — keep-on must not fight it)
-            }
-            let Some(Ok(r)) = &results[i] else { continue };
-            match r.relay {
-                Some(true) => self.plugs[i].keepon_fails = 0,
-                Some(false) => {
-                    if self.paused_until > 0 {
-                        crate::logger::log_limited(crate::logger::Level::Info, &format!("keepon-paused-{i}"), Duration::from_secs(600),
-                            &format!("[BT-I003] Plug {} ({}) is OFF — keep-on is paused, leaving it", pc.index, pc.name));
-                        continue;
+    }
+
+    /// Log what the Always-On supervisor reported (it does no I/O itself).
+    fn keepon_notes(&self, cfg: &Config, i: usize, notes: Vec<Note>) {
+        let pc = &cfg.plugs[i];
+        for n in notes {
+            match n {
+                Note::FoundOff { restores } => log_warn!("[BT-C204] Plug {} ({}) was found OFF — switching it back ON (keep-on, {} time(s) in the last {} min)", pc.index, pc.name, restores, crate::keepon::FLAP_WINDOW.as_secs() / 60),
+                Note::Flapping { restores } => alerts::raise(&cfg.log_dir, &format!("keepon-flap-{i}"), "Battery Telemetry — plug keeps being switched OFF",
+                    &format!("Plug {} '{}' was switched OFF {} times in {} minutes and re-enabled each time (BT-C206).\nSomething else is turning it off: the plug's own button, an app timer/schedule/automation or another controller.\nTo shut it off on purpose: tray menu → hold it OFF, or run  battery_telemetry keepon pause 60", pc.index, pc.name, restores, crate::keepon::FLAP_WINDOW.as_secs() / 60),
+                    false, false),
+                Note::SwitchFailed { in_a_row, alert } => {
+                    log_error!("[BT-C205] keep-on could not turn plug {} back ON ({} attempt(s) in a row) — retrying with backoff", pc.index, in_a_row);
+                    if alert {
+                        alerts::raise(&cfg.log_dir, &format!("keepon-fail-{i}"), "Battery Telemetry — plug could not be switched ON",
+                            &format!("Plug {} '{}' is OFF and {} attempts to switch it back ON failed (BT-C205).\nRetrying automatically with increasing pauses (at most every 5 minutes).\nCheck the plug's power/Wi-Fi.", pc.index, pc.name, in_a_row), false, false);
                     }
-                    if self.plugs[i].switching {
-                        continue;
-                    }
-                    let rt = &mut self.plugs[i];
-                    let now = Instant::now();
-                    rt.interventions.push_back(now);
-                    while rt.interventions.front().map_or(false, |t| now.duration_since(*t) > FLAP_WINDOW) {
-                        rt.interventions.pop_front();
-                    }
-                    let n = rt.interventions.len();
-                    log_warn!("[BT-C204] Plug {} ({}) was found OFF — switching it back ON (keep-on, {} time(s) in the last {} min)", pc.index, pc.name, n, FLAP_WINDOW.as_secs() / 60);
-                    if n >= FLAP_COUNT {
-                        alerts::raise(&cfg.log_dir, &format!("keepon-flap-{i}"), "Battery Telemetry — plug keeps being switched OFF",
-                            &format!("Plug {} '{}' was switched OFF {} times in {} minutes and re-enabled each time (BT-C206).\nSomething else is turning it off: the plug's own button, an app timer/schedule/automation or another controller.\nTo shut it off on purpose run:  battery_telemetry keepon pause 60", pc.index, pc.name, n, FLAP_WINDOW.as_secs() / 60),
-                            false, false);
-                    }
-                    self.start_switch(cfg, i, true, false, SwitchKind::KeepOn);
                 }
-                None => {}
+                Note::Restored => log_info!("Plug {} is back ON (keep-on verified; re-checking in {} s)", pc.index, crate::keepon::VERIFY_AFTER.as_secs()),
+                Note::BackOnline { down_for } => if down_for >= Duration::from_secs(30) { log_info!("[BT-C213] Plug {} ({}) reachable again after {} s — checking it is ON", pc.index, pc.name, down_for.as_secs()) },
+                Note::PausedOff => crate::logger::log_limited(crate::logger::Level::Info, &format!("keepon-paused-{i}"), Duration::from_secs(600),
+                    &format!("[BT-I003] Plug {} ({}) is OFF — keep-on is paused, leaving it", pc.index, pc.name)),
+            }
+        }
+    }
+
+    /// ALWAYS-ON enforcement (keepon.rs is the authority; this is the glue).  Runs right after the plugs were polled,
+    /// so a relay found OFF is switched back ON in the same cycle (no debounce).  An unreachable plug is re-polled with
+    /// backoff (15 s → interval); a restore is verified 10 s later.
+    fn keep_on(&mut self, cfg: &Config, _ts: u64, results: &[Option<Result<Reading, String>>; 2]) {
+        let now = Instant::now();
+        for i in 0..2 {
+            let ctx = self.keepon_ctx(cfg, i);
+            let obs = match &results[i] {
+                Some(Ok(r)) => Some(Observation::Polled { relay: r.relay }),
+                Some(Err(_)) => Some(Observation::PollFailed),
+                None => None,
+            };
+            if let Some(o) = obs {
+                let notes = self.keepon[i].observe(o, &ctx, now);
+                self.keepon_notes(cfg, i, notes);
+            } else if !ctx.enabled {
+                self.keepon[i].observe(Observation::Polled { relay: None }, &ctx, now); // reflect "disabled" in the status
+            }
+            if self.keepon[i].decide(&ctx, now) {
+                self.keepon[i].switch_started();
+                self.start_switch(cfg, i, true, false, SwitchKind::KeepOn);
             }
         }
     }
@@ -992,8 +1072,9 @@ impl Engine {
                 } else if r.kind == SwitchKind::Manual {
                     log_info!("Plug {} is now {} (manual hold verified)", r.plug, action);
                 } else {
-                    self.plugs[idx].keepon_fails = 0;
-                    log_info!("Plug {} is back ON (keep-on verified)", r.plug);
+                    let ctx = self.keepon_ctx(&cfg, idx);
+                    let notes = self.keepon[idx].observe(Observation::SwitchOk, &ctx, Instant::now());
+                    self.keepon_notes(&cfg, idx, notes);
                 }
                 self.plugs[idx].last_relay = r.want_on;
                 self.plugs[idx].last_relay_logged = Some(r.want_on);
@@ -1002,21 +1083,20 @@ impl Engine {
                 let mut last = self.sh.last_read.lock().unwrap_or_else(|e| e.into_inner());
                 let mut reading = last[idx].unwrap_or_default();
                 reading.relay = Some(r.want_on);
-                let rec = plug::record_from_reading(ts, &reading, r.want_on);
+                let rec = plug::record_from_reading(ts, &reading, r.want_on).encode();
                 last[idx] = Some(reading);
                 drop(last);
-                let _ = self.storage.append(Stream::plug(r.plug), ts, &rec.encode());
+                let stream = Stream::plug(r.plug);
+                self.disk.run(move |d| { let _ = d.storage.append(stream, ts, &rec); });
             }
             Err(e) if r.kind == SwitchKind::Manual => {
                 log_error!("[BT-C208] manual hold could not set plug {} {action}: {e} — will retry at the next poll", r.plug);
             }
             Err(e) if r.kind == SwitchKind::KeepOn => {
-                self.plugs[idx].keepon_fails += 1;
-                log_error!("[BT-C205] keep-on could not turn plug {} back ON ({} attempt(s) in a row): {e} — will retry at the next poll", r.plug, self.plugs[idx].keepon_fails);
-                if self.plugs[idx].keepon_fails >= 3 {
-                    alerts::raise(&cfg.log_dir, &format!("keepon-fail-{idx}"), "Battery Telemetry — plug could not be switched ON",
-                        &format!("Plug {} '{}' is OFF and {} attempts to switch it back ON failed (BT-C205).\nLast error: {e}\nCheck the plug's power/Wi-Fi.", r.plug, cfg.plugs[idx].name, self.plugs[idx].keepon_fails), false, false);
-                }
+                log_warn!("keep-on switch of plug {} failed: {e}", r.plug);
+                let ctx = self.keepon_ctx(&cfg, idx);
+                let notes = self.keepon[idx].observe(Observation::SwitchFailed, &ctx, Instant::now());
+                self.keepon_notes(&cfg, idx, notes);
             }
             Err(e) if plug::is_net_down(&e) && r.kind == SwitchKind::Charger => {
                 // Not the plug's fault: Windows had no network (resume from sleep).  No backoff, no alert - retry at once.
@@ -1037,75 +1117,6 @@ impl Engine {
                             if r.emergency { "BATTERY IS CRITICALLY LOW — CONNECT CHARGER MANUALLY!\n\n" } else { "" }),
                         true, r.emergency);
                 }
-            }
-        }
-    }
-
-    // ───────────── plug history backfill glue (see backfill.rs) ─────────────
-
-    /// Every cycle: ingest files the fetcher dropped into `backfill_inbox/`; every 10 minutes: look for gaps.
-    fn backfill_tick(&mut self, cfg: &Config) {
-        if !cfg.backfill.enabled { return; }
-        self.ingest_inbox(cfg);
-        if self.last_gap_scan.map_or(false, |t| t.elapsed() < Duration::from_secs(600)) { return; }
-        self.last_gap_scan = Some(Instant::now());
-        let now = now_unix();
-        let gaps = crate::backfill::refresh(&cfg.log_dir, now, cfg.backfill.max_age_days, cfg.backfill.min_gap_secs);
-        let open: Vec<&crate::backfill::Gap> = gaps.iter().filter(|g| g.tries < crate::backfill::MAX_TRIES).collect();
-        if open.len() > self.known_gaps {
-            let secs: u32 = open.iter().map(|g| g.to - g.from).sum();
-            log_info!("[BT-B600] {} gap(s) in the plug history ({} min in total) - they are filled automatically when the tray fetcher can reach the Tuya cloud (tray menu: Fetch missing plug history now)", open.len(), secs / 60);
-            status::push_alert(&cfg.log_dir, "info", "Battery Telemetry — plug history has gaps",
-                &format!("{} gap(s) in the plug history ({} min in total), probably from a network outage (BT-B600). They are filled automatically when the tray fetcher can reach the Tuya cloud; or use the tray menu: Fetch missing plug history now.", open.len(), secs / 60), now as u64 * 1000);
-        }
-        self.known_gaps = open.len();
-    }
-
-    fn ingest_inbox(&mut self, cfg: &Config) {
-        let inbox = crate::backfill::inbox(&cfg.log_dir);
-        let Ok(rd) = std::fs::read_dir(&inbox) else { return };
-        let mut files: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.is_file() && p.extension().map_or(false, |x| x.eq_ignore_ascii_case("json"))).collect();
-        files.sort();
-        for f in files {
-            let name = f.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-            let age = std::fs::metadata(&f).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).map_or(0, |d| d.as_secs());
-            if age < 3 { continue; } // the fetcher may still be writing it
-            let fail = |this: &mut Engine, why: String| {
-                if age < 60 { return; } // maybe incomplete: look again next cycle
-                log_warn!("[BT-B602] backfill file {name} rejected: {why} - moved to backfill_inbox/rejected (nothing deleted)");
-                let _ = this; move_aside(&inbox, &f, "rejected");
-            };
-            if std::fs::metadata(&f).map(|m| m.len()).unwrap_or(0) > crate::history::MAX_IMPORT_BYTES { fail(self, "file too large".into()); continue; }
-            let text = match std::fs::read_to_string(&f) { Ok(t) => t, Err(e) => { fail(self, e.to_string()); continue; } };
-            let schema = serde_json::from_str::<serde_json::Value>(&text).ok().and_then(|v| v.get("schema").and_then(|s| s.as_str()).map(String::from));
-            match schema.as_deref() {
-                Some("bt-history-v1") => match crate::history::parse(&text, now_unix()) {
-                    Err(e) => fail(self, e),
-                    Ok(p) => {
-                        let (lo, hi) = (p.recs.iter().map(|r| r.ts).min().unwrap_or(0), p.recs.iter().map(|r| r.ts).max().unwrap_or(0));
-                        self.storage.close(); // release our append handles: the merge rewrites the month files (single writer = us)
-                        match crate::history::merge(&cfg.log_dir, p.plug, &p.recs, false) {
-                            Ok(r) => {
-                                log_info!("[BT-B601] backfill {name}: plug {} +{} record(s), {} already present, {} offline placeholder(s) replaced, {} rejected", p.plug, r.added, r.already_present, r.placeholders_replaced, p.rejected);
-                                if !p.recs.is_empty() { crate::backfill::note_attempt(&cfg.log_dir, p.plug, lo, hi, now_unix() as u64); }
-                                move_aside(&inbox, &f, "done");
-                                self.last_gap_scan = None; // re-scan now: filled gaps disappear
-                            }
-                            Err(e) => log_error!("[BT-B602] backfill merge of {name} failed: {e} - the file stays in the inbox and is retried"),
-                        }
-                    }
-                },
-                Some("bt-cloudstats-v1") => match crate::cloud::parse(&text, now_unix() as u64) {
-                    Err(e) => fail(self, e),
-                    Ok((exported, devs, rejected)) => {
-                        let refs = [0, 1].map(|i| { let id = cfg.plugs[i].device_id.trim(); if id.is_empty() || id.starts_with('<') { None } else { Some(crate::cloud::device_ref(id)) } });
-                        match crate::cloud::merge(&cfg.log_dir, if exported > 0 { exported } else { now_unix() as u64 }, &devs, &refs, false, now_unix() as u64) {
-                            Ok(r) => { log_info!("[BT-B601] backfill {name}: cloud statistics for {} device(s): {} value(s) added, {} corrected, {} event(s) added, {} rejected", devs.len(), r.points_added, r.points_replaced, r.events_added, rejected); move_aside(&inbox, &f, "done"); }
-                            Err(e) => log_error!("[BT-B602] backfill merge of {name} failed: {e} - the file stays in the inbox and is retried"),
-                        }
-                    }
-                },
-                _ => fail(self, "not a bt-history-v1 / bt-cloudstats-v1 file".into()),
             }
         }
     }
@@ -1181,16 +1192,18 @@ impl Engine {
         let cfg = self.sh.cfg();
         let ips: Vec<std::net::Ipv4Addr> = self.base_ip.iter().filter_map(|s| s.parse().ok()).collect();
         if crate::rescue::alias_obsolete(&crate::netwatch::adapters(), &ips, plan.ip) {
-            remove_alias(&self.sh, &plan);
+            let sh = self.sh.clone();
+            let p2 = plan.clone();
+            let _ = std::thread::Builder::new().name("alias-rm".into()).spawn(move || remove_alias(&sh, &p2)); // netsh: never on the engine thread
             status::push_alert(&cfg.log_dir, "info", "Battery Telemetry — temporary address removed", &format!("The laptop is back on the plugs' subnet; the temporary address {} was removed (BT-N307).", plan.ip), now_unix() as u64 * 1000);
         }
     }
 
-    fn reload_config(&mut self) {
-        match self.watcher.poll() {
+    fn reload_config(&mut self, r: Reload) {
+        match r {
             Reload::Unchanged => {}
             Reload::Updated(new) => {
-                self.live.config_error = None;
+                self.ui.lock().unwrap_or_else(|e| e.into_inner()).config_error = None;
                 let old = self.sh.cfg();
                 if old.charge.turn_on_below != new.charge.turn_on_below || old.charge.turn_off_above != new.charge.turn_off_above {
                     log_info!("⚙  Config updated: ON ≤{}%→≤{}%  OFF ≥{}%→≥{}%", old.charge.turn_on_below, new.charge.turn_on_below,
@@ -1199,7 +1212,7 @@ impl Engine {
                     log_info!("⚙  Config reloaded");
                 }
                 crate::logger::set_debug(new.log_debug);
-                save_last_good(&new);
+                { let n = (*new).clone(); self.disk.run(move |_| save_last_good(&n)); }
                 // Credentials/protocol changes invalidate cached auto-detect results.
                 *self.sh.versions.lock().unwrap_or_else(|e| e.into_inner()) = [None, None];
                 let mut new = new;
@@ -1209,8 +1222,10 @@ impl Engine {
                 }
                 if let Some(d) = &self.log_override { new.log_dir = d.clone(); }
                 *self.sh.cfg.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(*new);
+                for k in self.keepon.iter_mut() { k.reset(); }
+                for p in self.plugs.iter_mut() { if !p.switching { p.last_poll = None; } } // judge the new settings at once
             }
-            Reload::Rejected(e) => { self.live.config_error = Some(e.chars().take(400).collect()); log_error!("[BT-K301] CONFIG ERROR — edit not applied, keeping previous settings: {e}") }
+            Reload::Rejected(e) => { self.ui.lock().unwrap_or_else(|e| e.into_inner()).config_error = Some(e.chars().take(400).collect()); log_error!("[BT-K301] CONFIG ERROR — edit not applied, keeping previous settings: {e}") }
         }
     }
 
@@ -1243,7 +1258,7 @@ impl Engine {
                 relay: last[i].and_then(|r| r.relay).or(if self.plugs[i].switching { Some(self.plugs[i].last_relay) } else { None }),
                 power_w: last[i].and_then(|r| r.power_dw).map(|p| p as f32 / 10.0),
                 keep_on: pc.keep_on, charger: cfg.charge.enabled && pc.index == cfg.charge.target_plug,
-                hold: self.holds[i],
+                hold: self.holds[i], always_on: self.keepon[i].state().label().into(),
             });
             let r = last[i];
             live_plugs.push(crate::live::PlugLive {
@@ -1255,16 +1270,39 @@ impl Engine {
                 energy_wh: r.and_then(|x| x.energy_wh),
                 keep_on: pc.keep_on, charger: cfg.charge.enabled && pc.index == cfg.charge.target_plug,
                 poll_secs: pc.interval(cfg.poll_secs), hold: self.holds[i],
+                always_on: self.keepon[i].state().label().into(), ao_restores: self.keepon[i].restores_in_window(Instant::now()) as u32,
+                ao_fails: self.keepon[i].switch_fails(), ao_offline_secs: self.keepon[i].offline_since().map(|t| t.elapsed().as_secs()),
             });
         }
         self.publish_live(cfg, &st, &live_plugs);
         self.last_live = Some((st.clone(), live_plugs));
-        let due = self.last_status_pub.as_ref().map_or(true, |(t, _)| t.elapsed() >= Duration::from_secs(status::HEARTBEAT_SECS));
-        let changed = self.last_status_pub.as_ref().map_or(true, |(_, prev)| !prev.same_content(&st));
-        if due || changed {
-            match status::write(&cfg.log_dir, &st) {
-                Ok(_) => self.last_status_pub = Some((Instant::now(), st)),
-                Err(e) => crate::logger::log_limited(crate::logger::Level::Warn, "status-write", Duration::from_secs(600), &format!("[BT-S401] cannot write status.json: {e}")),
+        let dir = cfg.log_dir.clone();
+        self.disk.run(move |d| {
+            let due = d.last_status_pub.as_ref().map_or(true, |(t, _)| t.elapsed() >= Duration::from_secs(status::HEARTBEAT_SECS));
+            let changed = d.last_status_pub.as_ref().map_or(true, |(_, prev)| !prev.same_content(&st));
+            if due || changed {
+                match status::write(&dir, &st) {
+                    Ok(_) => d.last_status_pub = Some((Instant::now(), st)),
+                    Err(e) => crate::logger::log_limited(crate::logger::Level::Warn, "status-write", Duration::from_secs(600), &format!("[BT-S401] cannot write status.json: {e}")),
+                }
+            }
+        });
+    }
+
+    /// Notice (and later report) a log drive that stopped answering.  Plug control is unaffected by design.
+    fn disk_health(&mut self) {
+        match self.disk.busy_for() {
+            Some(d) if d >= disk_stuck() => {
+                if !self.disk_stuck_logged {
+                    self.disk_stuck_logged = true;
+                    log_error!("[BT-S406] the log drive has not completed a write for {} s - data and status files are not being updated; smart charging and the Always-On Socket keep running", d.as_secs());
+                }
+            }
+            _ => {
+                if self.disk_stuck_logged {
+                    self.disk_stuck_logged = false;
+                    log_warn!("[BT-S406] the log drive is responding again ({} write(s) could not be queued while it was stuck)", self.disk.health.dropped.swap(0, Ordering::Relaxed));
+                }
             }
         }
     }
@@ -1272,23 +1310,30 @@ impl Engine {
     /// `live.js` for the dashboard (live counters/graphs + settings channel).  Never fatal.
     fn publish_live(&mut self, cfg: &Config, st: &status::Status, plugs: &[crate::live::PlugLive]) {
         let now = now_unix() as u64;
-        self.live.push_sample(now, if st.battery_valid { Some(st.pct) } else { None }, &st.detail, plugs);
         let d = &st.detail;
         let snap = serde_json::json!({
             "ts": now, "pid": st.pid, "version": st.version, "mode": st.mode, "poll_secs": cfg.poll_secs,
             "battery": { "valid": st.battery_valid, "pct": st.pct, "ac": st.ac, "charging": st.charging,
                 "rate_mw": d.rate_mw, "voltage_mv": d.voltage_mv, "rate_mah": d.rate_mah(), "cap_mwh": d.cap_mwh, "full_mwh": d.full_mwh, "design_mwh": d.design_mwh,
                 "cap_mah": d.cap_mah(), "full_mah": d.full_mah(), "design_mah": d.design_mah(), "health_pct": d.health_pct(), "cycles": d.cycles, "eta_min": d.eta_minutes(st.charging) },
-            "charge": { "enabled": st.charge_enabled, "on_below": st.charge_on_below, "off_above": st.charge_off_above, "emergency": cfg.charge.emergency_on_below },
+            "charge": { "enabled": st.charge_enabled, "on_below": st.charge_on_below, "off_above": st.charge_off_above, "emergency": cfg.charge.emergency_on_below,
+                "margin": self.cliff.margin(), "effective_on": crate::cliff::effective(cfg.charge.turn_on_below, cfg.charge.turn_off_above, cfg.charge.emergency_on_below, self.cliff.margin()).0 },
             "keep_on_paused_until": st.keep_on_paused_until,
             "net_open": self.sh.net.is_open(),
+            "health": { "disk_ok": self.disk.busy_for().map_or(true, |x| x < disk_stuck()), "disk_dropped": self.disk.health.dropped.load(Ordering::Relaxed),
+                "net_degraded": self.sh.net.degraded(), "uptime_s": self.started.elapsed().as_secs() },
             "plugs": plugs.iter().map(|p| serde_json::json!({ "index": p.index, "name": p.name, "checked": p.checked, "online": p.online, "relay": p.relay,
                 "power_w": p.power_w, "voltage_v": p.voltage_v, "current_ma": p.current_ma, "energy_wh": p.energy_wh, "keep_on": p.keep_on, "charger": p.charger, "poll_secs": p.poll_secs,
-                "hold": match p.hold { Some(true) => "on", Some(false) => "off", None => "auto" } })).collect::<Vec<_>>(),
+                "hold": match p.hold { Some(true) => "on", Some(false) => "off", None => "auto" },
+                "always_on": { "state": p.always_on, "restores_30min": p.ao_restores, "switch_fails": p.ao_fails, "offline_s": p.ao_offline_secs } })).collect::<Vec<_>>(),
         });
-        if let Err(e) = self.live.write(cfg, snap) {
-            crate::logger::log_limited(crate::logger::Level::Warn, "live-write", Duration::from_secs(600), &format!("[BT-S401] cannot write live.js: {e}"));
-        }
+        let (cfg, pct, detail, plugs) = (cfg.clone(), if st.battery_valid { Some(st.pct) } else { None }, st.detail, plugs.to_vec());
+        self.disk.run(move |d| {
+            d.live.push_sample(now, pct, &detail, &plugs);
+            if let Err(e) = d.live.write(&cfg, snap) {
+                crate::logger::log_limited(crate::logger::Level::Warn, "live-write", Duration::from_secs(600), &format!("[BT-S401] cannot write live.js: {e}"));
+            }
+        });
     }
 
     fn status_line(&mut self, cfg: &Config, batt: Option<&BatteryStatus>, last: &[Option<Reading>; 2]) {
@@ -1337,6 +1382,95 @@ impl Engine {
             crate::archive::run(&cfg, false);
         });
     }
+}
+
+
+/// Disk-thread work (workers.rs): runs on the `disk` thread, which is the single writer of the data files.
+impl DiskCtx {
+    /// Free-space guard for the log drive: every 10 minutes; alert (at most every 6 h, via alerts::raise) below the limit.
+    pub fn disk_check(&mut self, cfg: &Config) {
+        if cfg.low_disk_mb == 0 || self.last_disk_check.map_or(false, |t| t.elapsed() < Duration::from_secs(600)) { return; }
+        self.last_disk_check = Some(Instant::now());
+        let Some(free) = crate::maint::free_bytes(&cfg.log_dir) else { return };
+        let mb = free / (1024 * 1024);
+        if mb < cfg.low_disk_mb {
+            log_warn!("[BT-S404] only {mb} MB free on the drive holding {} (limit {} MB)", cfg.log_dir.display(), cfg.low_disk_mb);
+            if self.last_disk_alert.map_or(false, |t| t.elapsed() < Duration::from_secs(6 * 3600)) { return; }
+            self.last_disk_alert = Some(Instant::now());
+            alerts::raise(&cfg.log_dir, "low-disk", "💾 Battery Telemetry — low disk space",
+                &format!("Only {mb} MB free on the drive that holds the logs ({}). Free some space or move the log folder (BT-S404).", cfg.log_dir.display()), false, false);
+        }
+    }
+
+    // ───────────── plug history backfill glue (see backfill.rs) ─────────────
+
+    /// Every cycle: ingest files the fetcher dropped into `backfill_inbox/`; every 10 minutes: look for gaps.
+    pub fn backfill_tick(&mut self, cfg: &Config) {
+        if !cfg.backfill.enabled { return; }
+        self.ingest_inbox(cfg);
+        if self.last_gap_scan.map_or(false, |t| t.elapsed() < Duration::from_secs(600)) { return; }
+        self.last_gap_scan = Some(Instant::now());
+        let now = now_unix();
+        let gaps = crate::backfill::refresh(&cfg.log_dir, now, cfg.backfill.max_age_days, cfg.backfill.min_gap_secs);
+        let open: Vec<&crate::backfill::Gap> = gaps.iter().filter(|g| g.tries < crate::backfill::MAX_TRIES).collect();
+        if open.len() > self.known_gaps {
+            let secs: u32 = open.iter().map(|g| g.to - g.from).sum();
+            log_info!("[BT-B600] {} gap(s) in the plug history ({} min in total) - they are filled automatically when the tray fetcher can reach the Tuya cloud (tray menu: Fetch missing plug history now)", open.len(), secs / 60);
+            status::push_alert(&cfg.log_dir, "info", "Battery Telemetry — plug history has gaps",
+                &format!("{} gap(s) in the plug history ({} min in total), probably from a network outage (BT-B600). They are filled automatically when the tray fetcher can reach the Tuya cloud; or use the tray menu: Fetch missing plug history now.", open.len(), secs / 60), now as u64 * 1000);
+        }
+        self.known_gaps = open.len();
+    }
+
+    fn ingest_inbox(&mut self, cfg: &Config) {
+        let inbox = crate::backfill::inbox(&cfg.log_dir);
+        let Ok(rd) = std::fs::read_dir(&inbox) else { return };
+        let mut files: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.is_file() && p.extension().map_or(false, |x| x.eq_ignore_ascii_case("json"))).collect();
+        files.sort();
+        for f in files {
+            let name = f.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            let age = std::fs::metadata(&f).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).map_or(0, |d| d.as_secs());
+            if age < 3 { continue; } // the fetcher may still be writing it
+            let fail = |this: &mut DiskCtx, why: String| {
+                if age < 60 { return; } // maybe incomplete: look again next cycle
+                log_warn!("[BT-B602] backfill file {name} rejected: {why} - moved to backfill_inbox/rejected (nothing deleted)");
+                let _ = this; move_aside(&inbox, &f, "rejected");
+            };
+            if std::fs::metadata(&f).map(|m| m.len()).unwrap_or(0) > crate::history::MAX_IMPORT_BYTES { fail(self, "file too large".into()); continue; }
+            let text = match std::fs::read_to_string(&f) { Ok(t) => t, Err(e) => { fail(self, e.to_string()); continue; } };
+            let schema = serde_json::from_str::<serde_json::Value>(&text).ok().and_then(|v| v.get("schema").and_then(|s| s.as_str()).map(String::from));
+            match schema.as_deref() {
+                Some("bt-history-v1") => match crate::history::parse(&text, now_unix()) {
+                    Err(e) => fail(self, e),
+                    Ok(p) => {
+                        let (lo, hi) = (p.recs.iter().map(|r| r.ts).min().unwrap_or(0), p.recs.iter().map(|r| r.ts).max().unwrap_or(0));
+                        self.storage.close(); // release our append handles: the merge rewrites the month files (single writer = us)
+                        match crate::history::merge(&cfg.log_dir, p.plug, &p.recs, false) {
+                            Ok(r) => {
+                                log_info!("[BT-B601] backfill {name}: plug {} +{} record(s), {} already present, {} offline placeholder(s) replaced, {} rejected", p.plug, r.added, r.already_present, r.placeholders_replaced, p.rejected);
+                                if !p.recs.is_empty() { crate::backfill::note_attempt(&cfg.log_dir, p.plug, lo, hi, now_unix() as u64); }
+                                move_aside(&inbox, &f, "done");
+                                self.last_gap_scan = None; // re-scan now: filled gaps disappear
+                            }
+                            Err(e) => log_error!("[BT-B602] backfill merge of {name} failed: {e} - the file stays in the inbox and is retried"),
+                        }
+                    }
+                },
+                Some("bt-cloudstats-v1") => match crate::cloud::parse(&text, now_unix() as u64) {
+                    Err(e) => fail(self, e),
+                    Ok((exported, devs, rejected)) => {
+                        let refs = [0, 1].map(|i| { let id = cfg.plugs[i].device_id.trim(); if id.is_empty() || id.starts_with('<') { None } else { Some(crate::cloud::device_ref(id)) } });
+                        match crate::cloud::merge(&cfg.log_dir, if exported > 0 { exported } else { now_unix() as u64 }, &devs, &refs, false, now_unix() as u64) {
+                            Ok(r) => { log_info!("[BT-B601] backfill {name}: cloud statistics for {} device(s): {} value(s) added, {} corrected, {} event(s) added, {} rejected", devs.len(), r.points_added, r.points_replaced, r.events_added, rejected); move_aside(&inbox, &f, "done"); }
+                            Err(e) => log_error!("[BT-B602] backfill merge of {name} failed: {e} - the file stays in the inbox and is retried"),
+                        }
+                    }
+                },
+                _ => fail(self, "not a bt-history-v1 / bt-cloudstats-v1 file".into()),
+            }
+        }
+    }
+
 }
 
 fn yn(b: bool) -> &'static str {

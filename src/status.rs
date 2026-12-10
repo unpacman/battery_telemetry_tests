@@ -38,6 +38,9 @@ pub struct PlugStatus {
     pub charger: bool,
     /// MANUAL HOLD: None = automatic, Some(true) = held ON, Some(false) = held OFF
     pub hold: Option<bool>,
+    /// v2.4 Always-On supervisor state ("on", "restoring", "unreachable", "held", "paused", "disabled", "unknown";
+    /// empty when written by an older service)
+    pub always_on: String,
 }
 
 /// Detailed battery data from the Windows battery driver (IOCTL_BATTERY_QUERY_STATUS / _INFORMATION).
@@ -118,7 +121,7 @@ impl Status {
             "plugs": self.plugs.iter().map(|p| json!({
                 "index": p.index, "name": p.name, "online": p.online, "checked": p.checked, "relay": p.relay,
                 "power_w": p.power_w, "keep_on": p.keep_on, "charger": p.charger,
-                "hold": match p.hold { Some(true) => "on", Some(false) => "off", None => "auto" } })).collect::<Vec<_>>(),
+                "hold": match p.hold { Some(true) => "on", Some(false) => "off", None => "auto" }, "always_on": p.always_on })).collect::<Vec<_>>(),
         })
     }
 
@@ -158,6 +161,7 @@ impl Status {
                 keep_on: p["keep_on"].as_bool().unwrap_or(false),
                 charger: p["charger"].as_bool().unwrap_or(false),
                 hold: match p["hold"].as_str() { Some("on") => Some(true), Some("off") => Some(false), _ => None },
+                always_on: p["always_on"].as_str().unwrap_or("").chars().take(16).collect(),
             }).collect()).unwrap_or_default(),
         }
     }
@@ -211,7 +215,21 @@ pub struct AlertRec {
 }
 
 /// Append one alert line.  Title/message are length-capped; the file is trimmed when large.
+/// Set by the service's disk worker (workers.rs): file writes requested from the engine thread are handed to it.
+/// Unset in the tray applet and the CLI, which write synchronously.
+pub static OFFLOAD: std::sync::OnceLock<fn(Box<dyn FnOnce() + Send>)> = std::sync::OnceLock::new();
+
 pub fn push_alert(dir: &Path, sev: &str, title: &str, msg: &str, now_ms: u64) {
+    if std::thread::current().name() == Some("engine") {
+        if let Some(off) = OFFLOAD.get() {
+            let (d, sv, t, m) = (dir.to_path_buf(), sev.to_string(), title.to_string(), msg.to_string());
+            off(Box::new(move || push_alert_now(&d, &sv, &t, &m, now_ms)));
+            return;
+        }
+    }
+    push_alert_now(dir, sev, title, msg, now_ms)
+}
+fn push_alert_now(dir: &Path, sev: &str, title: &str, msg: &str, now_ms: u64) {
     let sev = if matches!(sev, "info" | "warn" | "crit") { sev } else { "warn" };
     let line = json!({
         "id": now_ms, "ts": now_ms / 1000, "sev": sev,
@@ -273,7 +291,7 @@ mod tests {
     }
     fn sample() -> Status {
         Status { ts: 1000, pid: 7, version: "2.3.0".into(), mode: "service".into(), battery_valid: true, pct: 42, ac: true, charging: true,
-            plugs: vec![PlugStatus { index: 2, name: "Always-On Socket".into(), online: true, checked: true, relay: Some(true), power_w: Some(65.2), keep_on: true, charger: false, hold: None }],
+            plugs: vec![PlugStatus { index: 2, name: "Always-On Socket".into(), online: true, checked: true, relay: Some(true), power_w: Some(65.2), keep_on: true, charger: false, hold: None, always_on: "on".into() }],
             keep_on_paused_until: 0, charge_on_below: 15, charge_off_above: 75, charge_enabled: true, detail: BattDetail { rate_mw: Some(-9000), voltage_mv: Some(12000), cap_mwh: Some(30000), full_mwh: Some(40000), design_mwh: Some(50000), cycles: Some(120) } }
     }
     #[test]
