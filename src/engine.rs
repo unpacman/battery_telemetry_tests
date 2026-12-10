@@ -767,6 +767,10 @@ impl Engine {
             self.last_flush = Instant::now();
         }
         self.publish_status(&cfg, batt.as_ref(), &last);
+        // live_now.js right after every cycle too (~0.4 KB): the dashboard reads only this file routinely and reloads the big
+        // live.js when its `cycle` stamp moves, so the page sees a new cycle within one refresh of the page itself.
+        self.last_pulse = Some(Instant::now());
+        self.pulse(&cfg);
         self.sh.heartbeat.store(now_unix() as u64, Ordering::Relaxed);
         self.status_line(&cfg, batt.as_ref(), &last);
         self.maybe_archive(&cfg);
