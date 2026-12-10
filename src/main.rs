@@ -876,18 +876,24 @@ fn cmd_demo(args: &[String], pos: &[&String]) -> i32 {
 }
 
 /// Hand a `batterytelemetry:` link to `battery_tray.exe --apply <link> --data <log folder>` (the one handler).
+/// The child gets NULL stdio: a link launch has no usable console handles, and inheriting them made spawn fail
+/// (found by the Windows CI test).  The console is detached only after the spawn.
 fn forward_link(link: &str, args: &[String]) -> i32 {
-    #[cfg(windows)]
-    win::detach_console();
+    use std::process::Stdio;
     let tray = std::env::current_exe().map(|e| e.with_file_name("battery_tray.exe")).unwrap_or_default();
     let data = flag_value(args, "--data").map(PathBuf::from).or_else(|| load_cfg(args).ok().map(|c| c.log_dir));
     let mut c = std::process::Command::new(&tray);
-    c.arg("--apply").arg(link.trim().trim_matches('"'));
-    if let Some(d) = data { c.arg("--data").arg(d); }
-    match c.spawn() {
+    c.arg("--apply").arg(link.trim().trim_matches('"')).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    if let Some(d) = &data { c.arg("--data").arg(d); }
+    let r = c.spawn();
+    #[cfg(windows)]
+    win::detach_console();
+    match r {
         Ok(_) => 0,
         Err(e) => {
-            alerts::message_box("Battery Telemetry", &format!("The dashboard link could not be handled: {} could not be started ({e}).\n\nRe-run Update.cmd or the menu's Install option to repair the installation.", tray.display()));
+            let msg = format!("The dashboard link could not be handled: {} could not be started ({e}).\n\nRe-run Update.cmd or the menu's Install option to repair the installation.", tray.display());
+            if let Some(d) = &data { let _ = std::fs::write(d.join("control").join("apply_last.txt"), format!("{} forward FAILED: {e}\r\n", timeutil::now_unix())); }
+            if std::env::var_os("BT_NO_DIALOGS").is_none() { alerts::message_box("Battery Telemetry", &msg); }
             1
         }
     }
