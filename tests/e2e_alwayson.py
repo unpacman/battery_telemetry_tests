@@ -23,7 +23,7 @@ def check(n, c, extra=""):
     print(("  PASS " if c else "  FAIL ") + n + ("" if c or not extra else f"   [{extra}]"), flush=True); ok += bool(c); bad += (not c)
 def setbatt(p, ac=True, ch=True): open(BATT, "w").write(f"{p} {int(ac)} {int(ch)} 0")
 def mock(port, st, ver="3.5"):
-    procs.append(subprocess.Popen([sys.executable, os.path.join(ROOT, "tools/tuya_mock.py"), "--version", ver, "--port", str(port), "--state", st], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+    procs.append(subprocess.Popen([sys.executable, os.path.join(ROOT, "tests/tuya_mock.py"), "--version", ver, "--port", str(port), "--state", st], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
 def mset(st, **kw):
     d = json.load(open(st)); d.update(kw); json.dump(d, open(st + ".t", "w")); os.replace(st + ".t", st)
 def mlog(st): return [json.loads(l) for l in open(st + ".log")] if os.path.exists(st + ".log") else []
@@ -124,6 +124,7 @@ try:
     print("== A2 power cut: unreachable 20 s, comes back OFF -> restored within one backoff step, no storm")
     fresh("a2"); d = daemon(); time.sleep(4)
     mset(ST2, mode="drop", relay=False); t_down = time.time()
+    open(os.path.join(LOGS, "control", "poll_now.req"), "w").close()   # the outage is noticed at once (interval is 60 s)
     n0 = len(mlog(ST2)); time.sleep(20)
     attempts = len(mlog(ST2)) - n0
     check("reconnect attempts while down are bounded (≤ 4 in 20 s)", attempts <= 4, str(attempts))

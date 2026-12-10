@@ -1,4 +1,4 @@
-//! Offline import of historical plug data (exported from the Tuya cloud by `tuya_cloud.py` (source: tools/tuya_smartlife_exporter.py))
+//! Offline import of historical plug data (exported from the Tuya cloud by `tuya_cloud.py` (source: tools/tuya_cloud.py))
 //! plus the daily summary `report`.
 //!
 //! SECURITY / SAFETY

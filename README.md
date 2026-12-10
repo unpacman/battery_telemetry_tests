@@ -1,6 +1,6 @@
 # Battery & Smart-Plug Telemetry — user guide (v2.4.0)
 
-> **Updating from 2.x?** Read `UPDATE.md` and double-click `Update.cmd` — backup, migration and automatic rollback included.
+> **Updating from 2.x?** See section 0 below: double-click `Update.cmd` — backup, migration and automatic rollback included.
 
 Windows 10 x64, nothing to install except the two programs in this folder. **No Python is needed to run or monitor** (Python is used only, once, by the optional "cloud history" download).
 
@@ -11,14 +11,112 @@ Windows 10 x64, nothing to install except the two programs in this folder. **No 
 | `config.ini` | Every setting, commented. Edits apply live within one cycle; a bad edit is refused and the old values stay. |
 | `BatteryTelemetry_Menu.bat` | **The one script** for everything below (double-click). |
 | `tuya_cloud.py` | Optional: fetches a plug's key and your Smart Life history (standard-library Python only). |
-| `Update.cmd` / `Rollback.cmd` | **Safe update** to this version and the way back (see `UPDATE.md`). `Update-BatteryTelemetry.ps1` does the work. |
-| `UPDATE.md` · `CHANGELOG.md` | Step-by-step update guide · what changed in each version. |
+| `Update.cmd` | **Safe update** to this version (U) or back to the previous one (R) — section 0. `Update-BatteryTelemetry.ps1` does the work. |
+| `CHANGELOG.md` | What changed in each version. |
 | `DEVELOPER.md` | Architecture, data formats, tests, error-code table. |
-| `BUILDINFO.json` · `SHA256SUMS.txt` | Which source commit, toolchain and test run produced these files · checksums of every file. |
+| `SHA256SUMS.txt` | Checksum of every file, plus which source commit, toolchain and test run produced them. |
 
 What it does: logs battery + two Tuya plugs every 30 s · **smart charging** of plug 1 (charger ON at ≤ 15 %, OFF at ≥ 75 %, emergency ≤ 5 %, 60 s debounce) · **Always-On Socket** plug 2 (on by default; polled every 60 s, switched back ON in the same cycle if found OFF and re-checked 10 s later; reconnects with backoff when unreachable) · manual **hold ON / OFF** per plug · live dashboard · quarterly 7-Zip archive of old months.
 
 ---
+## 0. Updating an existing installation (2.x → 2.4.0)
+
+About **5 minutes of your time**, one administrator prompt, no typing of commands.
+The monitoring service is stopped for roughly **10–30 seconds**; the plugs simply stay as they are during that time.
+Everything is backed up first, and a failed update **puts the old version back by itself**.
+
+---
+
+### What you need
+
+* The release folder **`BatteryTelemetry_v2.4.0`** (from the ZIP `BatteryTelemetry_v2.4.0.zip`).
+  Where to get it:
+  * it was copied for you to `D:\Files\Test Bench\claude-sessions\my_claude_workshop\battery_telemetry_system\release\`, **or**
+  * GitHub → `unpacman/battery_telemetry_tests` → **Releases** → `v2.4.0` → `BatteryTelemetry_v2.4.0.zip`.
+* Administrator rights (Windows asks once).
+* Nothing else: no Python, no compiler, no command line.
+
+### What is kept, what changes
+
+| Kept exactly as it is | Changed |
+|---|---|
+| `config.ini` (all your settings, plug keys, IPs) — it is **never replaced**; at most one line `keep_on = true` is **added** to the Always-On Socket's section if it is missing (a copy of the old file stays as `config.ini.bak`). | `battery_telemetry.exe`, `battery_tray.exe` |
+| All data: logs, plug history, imported cloud history, archives, exports in `D:\Files\Tools\BatteryTelemetry` — the update does not touch that folder except reading it. | `BatteryTelemetry_Menu.bat`, `tuya_cloud.py`, the documents |
+| Manual holds, keep-on pause, learned battery-gauge margin, backfill state (`logs\control\*.json`) | New: `Update.cmd`, `Update-BatteryTelemetry.ps1`, `CHANGELOG.md`. Removed (kept in the backup): files older versions left behind that are no longer used — `GEMINI_PROMPT.md`, `*.exe.old`. A leftover `MAINTENANCE` flag is cleared; an old *BatteryGuard* service, if still installed, is stopped and disabled. |
+| Taskbar icon settings (`%APPDATA%\BatteryTelemetry\tray.ini`), saved Tuya cloud credentials | Service registration is refreshed (same name, same start-at-boot, same crash recovery) |
+
+**Backup location:** `C:\ProgramData\BatteryTelemetry\backups\<date_time>_v2.3.0\` — the complete old program folder (including `config.ini`), the control files, your tray settings and a log of the update (`update.log`).
+
+---
+
+### Step by step
+
+1. **Unzip.** Right-click `BatteryTelemetry_v2.4.0.zip` → *Extract All…* → choose a normal folder, for example
+   `D:\Files\Tools\BatteryTelemetry_v2.4.0`. Do **not** extract it into `C:\Program Files\BatteryTelemetry` itself.
+
+2. **Start the update.** Open the extracted folder and double-click **`Update.cmd`** and press **U**. Click **Yes** in the Windows prompt.
+   *(If Windows SmartScreen says "Windows protected your PC": More info → Run anyway. The files are unsigned; step 3 of the
+   updater checks every file's SHA-256 checksum before using it.)*
+
+3. **Read the summary and type `Y`.** Before changing anything the window shows:
+   * every package file verified,
+   * your installed folder, settings file and data folder,
+   * "OK" from the **new** program reading your **existing** `config.ini`,
+   * what the config migration will add (normally `would set SMART_PLUG_2.keep_on = true`, or "nothing to change").
+
+   If you answer anything other than Y, nothing is changed.
+
+4. **Wait about a minute.** The window shows steps 4/9 … 9/9: backup → stop → copy → migrate → register and start →
+   health check → taskbar icon. It ends with a green line:
+   `Updated 2.3.0 -> 2.4.0.  Backup kept at: C:\ProgramData\BatteryTelemetry\backups\…`
+   Press a key to close the window.
+
+   If it ends in red with **"UPDATE FAILED … Rolling back automatically"**, the old version has been put back and started
+   again — nothing else to do now; keep the `update.log` from the backup folder for diagnosis.
+
+### Checking that everything works (2 minutes)
+
+1. **Taskbar icon** is back. Hover it: battery %, both plugs, and no ⚠ line.
+2. **Dashboard** (tray → *Open dashboard*): the new row of five items at the top of *Overview* should all be green:
+   *Service running · v2.4.0*, *Network ready*, *Charging / On battery …*, ***Always-On Socket protected***, *Data recording OK*.
+   Hover any item for an explanation.
+3. **Always-On Socket test** (optional, 1 minute): switch the Always-On Socket OFF with its own button or in the Smart Life app.
+   Within its poll interval (60 s with your settings) the dashboard item turns amber *"Restoring the Always-On Socket"*
+   and the plug switches back ON; 10 seconds later it is re-checked. `daemon.log` shows `[BT-C204] … switching it back ON`
+   and `Plug 2 is back ON (keep-on verified; re-checking in 10 s)`.
+   *To switch it off on purpose:* tray → the plug's menu → **Hold OFF** (and back to **Automatic** later), or use the plug's
+   physical switch as before.
+4. **Status from the menu** (optional): `BatteryTelemetry_Menu.bat` → *Status*.
+
+### Going back to the previous version
+
+Double-click **`Update.cmd`** (in the release folder, or in `C:\Program Files\BatteryTelemetry`), click **Yes**, press **R**, then `Y`.
+It restores the program folder **including your previous `config.ini`**, the control files and the tray settings from the
+newest backup, re-registers and starts the service, and checks it is running the old version.
+To restore an older backup: `Update.cmd -Rollback -Backup "C:\ProgramData\BatteryTelemetry\backups\<folder>"`.
+
+**By hand, if even that is impossible:** `services.msc` → stop *BatteryTelemetry*; copy everything from
+`<backup>\program\` over `C:\Program Files\BatteryTelemetry\`; start the service again.
+
+### Optional extras
+
+* **Dry run** (shows steps 1–3, changes nothing): `Update.cmd -DryRun`.
+* The update can also be started from the control menu: `BatteryTelemetry_Menu.bat` → *Update* → *1* and drag the
+  release folder onto the window.
+* Older backups are never deleted automatically; delete old folders in `C:\ProgramData\BatteryTelemetry\backups` whenever
+  you like.
+
+### Troubleshooting the update
+
+| Message | Meaning / what to do |
+|---|---|
+| `checksum mismatch for …` | The download or unzip is damaged. Delete the folder, unzip again (or download again). Nothing was changed. |
+| `the new version rejects your config.ini` | The text below says which line. Nothing was changed. Fix that line (Notepad as administrator) and run `Update.cmd` again. |
+| `No installed Battery Telemetry found` | The service is not installed. For a first installation use `BatteryTelemetry_Menu.bat` → *Set up*. |
+| `the new version did not report healthy within 90 s` → rolled back | Keep `update.log` and `D:\Files\Tools\BatteryTelemetry\logs\daemon.log` and report them. The old version is running. |
+| The window closes immediately | Right-click `Update.cmd` → *Run as administrator*. |
+| Taskbar icon missing after the update | It starts at the next sign-in, or start `C:\Program Files\BatteryTelemetry\battery_tray.exe`. Monitoring does not depend on it. |
+
 ## 1. Clean start (novice step-by-step)
 
 Use this for a first install **and** to wipe an older/broken install. Nothing in your data is deleted; old folders are renamed.
@@ -73,76 +171,6 @@ Precedence: **command-line flag > environment variable > `config.ini` > default.
 | Can't write to a folder | Use a path you own, set `BT_LOG_DIR` / `BT_EXPORT_DIR`, run menu **8 › 4** (Folders). |
 | Any message with `BT-Xnnn` | `battery_telemetry.exe explain BT-Xnnn` (full table in DEVELOPER.md). |
 | Log files | `<logs>\daemon.log` (rotating) and `<logs>\ALERT.txt`. |
-
-## 6a-00000. What is new in 2.4.0 (reliability: nothing can stall charging or the Always-On Socket)
-* **A slow or failing log drive can no longer freeze the service.** File writes, log lines and the history gap scan run on
-  their own threads; plug control never waits for the disk (cause of the 2026-12-06 stall, inferred). New codes BT-S405/S406.
-* **Always-On Socket: one supervisor, on by default.** Found OFF → back ON in the same cycle and re-checked 10 s later;
-  unreachable → retried with backoff and switched ON the moment it answers; failing switches back off instead of hammering
-  the plug. Holds, pauses and `keep_on = false` are respected. Its state is shown in the dashboard and the tray.
-* **Smart charging reacts at once** when the battery crosses a threshold between charger polls (no more false
-  "watchdog forced the charger ON" alarm like on 2026-12-08).
-* **Dashboard:** a health row at the top of *Overview* tells you at a glance whether anything is wrong; chart exports are
-  grouped under one *Export* button.
-* **Update.cmd / Rollback.cmd** with backup, config migration, health check and automatic rollback (see `UPDATE.md`).
-* Fixed: `battery_telemetry --version` started the service instead of printing the version.
-
-## 6a-0000. What is new in 2.3.0 (automatic history catch-up after a network outage)
-While the network is down the plugs cannot be read, so the plug logs only hold "offline" placeholders for that time. The plugs themselves keep no history, but the Tuya cloud does. From 2.3.0:
-* **The service finds the holes** (no real record for longer than `[BACKFILL] min_gap_seconds`, default 3 min) and lists them in `control\backfill_pending.json`. This needs no internet and no credentials.
-* **The taskbar icon fetches them automatically.** 2 minutes after sign-in and then every 10 minutes it runs `battery_telemetry backfill run --quiet`. When there is nothing to fetch, no internet, or no saved credentials, it exits at once and silently; after a failure it waits 30 minutes. Each gap is tried at most 3 times.
-* **Manual button:** right-click the taskbar icon → **Fetch missing plug history now**. It opens a console window, asks for your Tuya Access ID/Secret only if no credentials file exists yet (and offers to save it), fetches just the gap window, and stays open until you press Enter.
-* **One-time setup for the automatic part:** run the manual button once and answer *y* to saving the credentials. They are stored in `%APPDATA%\BatteryTelemetry\tuya_config.json` (or give another file with `BT_TUYA_CONFIG`). Without it the automatic run does nothing.
-* **No duplicates, ever.** The service merges what the fetcher drops into `<logs>\backfill_inbox`: records at the same time or within 10 s of a real record are skipped, "offline" placeholders covered by real data are replaced, and the monthly file is rewritten atomically after a one-time `.pre-import` backup. Importing the same or an overlapping window again changes nothing. Handled files move to `backfill_inbox\done` (invalid ones to `rejected`); nothing is deleted.
-* Settings (`[BACKFILL]`, also in the dashboard): `enabled`, `min_gap_seconds`, `max_age_days`, `auto_fetch`. Errors/notes: `BT-B600`, `BT-B601`, `BT-B602`. Command line: `battery_telemetry backfill status` / `backfill run [--force] [--interactive]`.
-* Limits: the cloud only keeps limited history and its granularity can be coarser than the live 1-minute samples; the fetched samples are marked as ordinary records. Not yet verified on a real Windows machine with real credentials (see section 8).
-
-## 6a-000. What is new in 2.2.4
-* **Plug rescue uses the MAC address first.** When the plug rescue scans the local network, hosts whose MAC address equals the one in `config.ini` (`mac =` under each plug) are tried first, then the rest. Every candidate is still confirmed with the plug's device id and key before it is used, so a wrong or spoofed MAC can never make the service command another device. Without a `mac` setting nothing changes.
-
-## 6a-00. What is new in 2.2.3 (from the full daemon.log of the 2026-11-20 outage)
-* **Gauge snap on hibernate.** In your log, hibernating at 20-30 % on battery resumed at 6-7 % in 5 of 8 cases (11-13, 11-14, 11-15, 11-16, 11-20): below roughly 30 % this battery's percentage cannot be trusted. The service now compares the percentage before sleep/hibernate with the first one after wake; a drop of 4+ points is treated as a gauge snap (BT-C211) and a **remembered safety margin** (up to +15 points) is added to the start-charging level (15 % becomes up to 30 %) and the emergency level (5 % becomes up to 12 %). The margin is kept across charge cycles and restarts (`control/cliff.json`) and fades by 2 points after each clean discharge cycle (gone after 21 days without a snap). If you prefer a fixed rule, set *Turn on below* to about 30 in Settings: the real charge at "15 %" on this pack is already close to empty.
-* **Wi-Fi repair no longer loops.** During the outage the adapter was disabled/enabled every 5 minutes for 4+ hours (about 50 times). Now at most 3 adapter restarts per outage, and after 3 rounds the escalation slows to once per 30 minutes.
-* **Network snapshot (BT-N308).** While the LAN is not ready the log lists every adapter with its state and IPv4 address and the configured plug addresses (every 5 minutes), so a future outage shows immediately whether the laptop got a different subnet, an APIPA 169.254.x.x address or nothing.
-* Not changed: with the plug unreachable the 75 % stop limit cannot be enforced (in the outage the laptop charged to 100 %). That is physical: no software can switch a plug it cannot reach.
-
-## 6a-0. What is new in 2.2.2 (network outage: plugs unreachable)
-Prompted by the overnight outage of 2026-11-20 (the Wi-Fi repeater lost its link to the main router; both plugs "timed out" from about 03:56 for hours). The router's MAC-address reservation only protects you while the plugs get their address FROM THE ROUTER; if the repeater hands out addresses, the laptop and/or plugs end up on different subnets than the addresses in `config.ini`.
-* **Plug rescue (BT-N306).** If a plug stays unreachable for 90 s (or the laptop's network does not match the plug addresses), the service scans the laptop's own connected private subnet and asks every host that accepts the plug port for its status using *that plug's* device id and key. Only the real plug can answer, so no other device is ever commanded. A plug found at a new address is used from then on; `config.ini` is never rewritten, the configured address is re-tested every ~10 minutes to switch back, and the dashboard alert list tells you. Setting: `[NETWORK] plug_rescue` (default on; also in the dashboard Settings).
-* **Temporary extra address (BT-N307).** If the laptop is on a different subnet than the plugs and the plugs did not move (they kept their old lease), the service adds a *temporary secondary* IP address on the Wi-Fi/Ethernet adapter inside the plugs' subnet (`netsh ... skipassource=true store=active`: never used for internet traffic, gone after a reboot) and removes it again as soon as the laptop has a real address there or the service restarts. Setting: `[NETWORK] rescue_alias` (default on).
-* **Virtual adapters ignored.** VMware/VirtualBox/Hyper-V/Bluetooth adapters no longer count when deciding whether the LAN is ready (your log blamed "VMware Network Adapter VMnet1" for a Wi-Fi problem).
-* **Logs ZIP fix.** The ZIP left out `daemon.log` because it contains the word `local_key` in messages. Now text files are included with the key *values* masked (`****`); only binary files that mention a key are left out.
-* What this cannot do: if the repeater has no working DHCP at all and the laptop gets no address (169.254.x.x), or a plug is unpowered or out of Wi-Fi range, nothing can reach it; the existing Wi-Fi auto-repair keeps trying. Giving the plugs fixed addresses is only possible on the main router.
-
-## 6a-1. What is new in 2.2.1 (automatic trigger, emergency and lower-limit fixes)
-Found by reading your `daemon.log` of 2026-11-14/17. **Hold → Automatic itself worked** (BT-I004 appears, the plug is judged again); the plug was not switched ON in time because of these, now fixed:
-* **Battery gauge "cliff".** After long holds at 100 % the percentage collapsed (for example 20 % → 6 % across a sleep), so 15 % / 5 % were jumped over and Windows hibernated first. The service now notices an unrealistically fast drop (BT-C211) and adds a safety margin (up to +10 points) to the start-charging and emergency levels until the charger is connected again.
-* **False service restarts after sleep (BT-E904).** The watchdog counted the sleeping time as "engine hung", killed the service and with it any plug command in progress. It is now sleep-aware (BT-I006 note in the log).
-* **Network not ready after resume.** For ~20 s after wake Windows has no network (os error 10051); the 3 attempts were burnt, a backoff started and a false "plug unreachable" alert was raised. Such failures no longer count: the command waits for the network (up to 60 s) and is retried at once when the LAN is confirmed (BT-C212); backoff is cleared when the LAN opens.
-* **Pre-sleep (unchanged).** Before sleep/hibernate the charger plug is switched OFF (never ON), so the laptop is not charged while it is off. Only at or below the emergency level is it left ON.
-* **"External state change" spam.** The service now adopts the observed plug state after reporting it once.
-* **Create logs ZIP.** Tray right-click → *Create logs ZIP (in the logs folder)*, or `battery_telemetry.exe logs-zip`. One `BatteryTelemetry_logs_<date>_<time>.zip` is written into the logs folder only (never elsewhere; nothing deleted; earlier ZIPs and archives are not re-packed; files mentioning a device key and config.ini are left out). Send that file for diagnosis.
-* The status line in `daemon.log` now also shows the battery voltage.
-
-## 6a. What is new in 2.2.0
-* **Same behaviour whichever way you change a setting.** Editing `config.ini` by hand, the menu (`config set`, wizard) and the dashboard's Apply are now all noticed by the service within about 1–2 s and logged the same way ("Config updated/reloaded"); a bad edit is rejected with BT-K301 and the previous settings stay active. (Dashboard Apply still excludes IPs, keys, device ids and paths on purpose: edit `config.ini` for those, via **Tools ▾ → Edit config.ini**.)
-* **A shorter menu.** The 27 numbered options became 10 entries with short sub-menus (see the Menu map in §5). The command-line commands (`battery_telemetry.exe ...`) are unchanged, so scripts keep working; only the *menu numbers* changed.
-* **Tools without hunting.** Tray right-click and the dashboard's **Tools ▾** open the control menu as administrator (Windows asks for permission), `config.ini` in Notepad, or the logs folder. **Poll now** (dashboard) reads battery and plugs immediately. These links carry only a fixed action name plus the per-run token; no paths or commands.
-* **Alerts tab** with the last 100 alerts. **More export forms** for every graph (see §3).
-* **Charger safety hardening (hold → Automatic bug).** After a manual hold is released the smart-charging state is reset, and an independent low-battery watchdog (BT-C209) switches the charger ON if the battery is at or below the lower limit on battery power while the charger plug is OFF, even if the normal state machine is stuck. A switch command that hangs for more than 75 s is forgotten (BT-E905) so the plug is never blocked, and BT-C210 explains in the log why a low battery was not acted on.
-* **Compare mode and saved views (Explorer).** *Compare* puts two periods side by side (key figures with differences, plus the battery curves of both laid over each other by elapsed time). *Save view* bookmarks the Explorer mode and period (kept in your browser).
-* **A page that stays fast.** Data older than 14 days is shown in 5-minute (or coarser) steps when the history is large; every switch and offline period is kept, the files on disk are complete, and a note in the page says so. A simulated year of 30-second data went from a 65 MB page to 9 MB (opens in about half a second).
-* **Data safety tools.** `battery_telemetry verify` checks every data file (torn tails, duplicates, out-of-order or impossible timestamps); `verify --repair` fixes them (service stopped, original kept as `.pre-repair`). `merge-logs <folder>` folds another log folder (e.g. the BT-S403 fallback) into the data folder without overwriting or deleting anything. Menu **8 › 3** (Verify / repair) and **10 › 2** (Merge another log folder).
-* **Low disk space alert** (`low_disk_space_mb`, default 500, BT-S404) and **rotating config backups** (`config.ini.bak` newest ... `config.ini.bak.9` oldest).
-* **A broken config.ini is shown in the dashboard** (red banner with the reason; previous settings stay active; cleared when you fix the file). Settings has a read-only "Fixed in config.ini" card (plug addresses/keys, folders, archiving) with Edit/Menu buttons.
-* **Idle cost** (Linux, plugs disabled, release build): about 0.13 % of one core, 3.3 MB RAM.
-* **Unusable log folder no longer stops monitoring.** If the configured folder cannot be created/written at start (e.g. a drive not mounted yet) the service uses `%ProgramData%\BatteryTelemetry\logs_fallback` and logs BT-S403; nothing is lost and nothing is overwritten.
-
-## 6b. What is new in 2.1.1 (response time and dashboard polish)
-* **Instant control.** The service now checks for dashboard/tray commands every second (before: once per 30–60 s poll cycle). Settings, Hold ON/OFF/Automatic take effect and are confirmed in about 1–3 s; the tray icon notices changed settings/state within a second.
-* **Live pulse.** `live_now.js` (tiny) is refreshed every 5 s with battery %, relays, holds and the last Apply result, so *Refresh* shows current values (the full graph data still updates every poll cycle).
-* **Calmer dashboard.** Tooltips no longer vanish or blink when the page refreshes; live ticks no longer rebuild history graphs (your zoom/pins stay); *Refresh* shows progress and confirms; overlapping reloads are merged.
-* **Self-healing registrations.** If you change `log_directory` after installing, the service rewrites the tray autostart and the `batterytelemetry:` link handler at its next start so they point at the new folder (log code BT-I005).
 
 ## 7. Security in short
 No listening port or pipe; plug traffic stays on your LAN; plug keys are never logged (masked) and never leave `config.ini`; Tuya cloud credentials are never stored by the programs; settings changes from the dashboard are authenticated by a per-run secret, replay-proof, range-checked and whitelisted; the exes are unsigned (verify the checksums); logs and archives are never deleted automatically. Details in DEVELOPER.md §9.

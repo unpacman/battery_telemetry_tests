@@ -2135,7 +2135,7 @@ def main() -> int:
         print("    1. Open Cloud -> Development -> click your Project -> 'Devices' tab.")
         print("    2. Click 'Link Tuya App Account' -> confirm your Smart Life App appears there.")
         print("    3. Copy the 'UID' value from that table and run:")
-        print("       python tuya_smartlife_exporter.py --setup")
+        print("       python tuya_cloud.py --setup")
         print("    4. Also check Cloud -> Cloud Services and ensure 'IoT Core' and")
         print("       'Smart Home Basic Service' subscriptions are active/extended.")
         print("!" * 72 + "\n")

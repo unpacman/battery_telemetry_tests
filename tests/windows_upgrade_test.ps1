@@ -93,8 +93,8 @@ try {
   Set-Content -Path (Join-Path $Inst 'config.ini') -Value $cfgText -Encoding ASCII   # v2.3-style: plug 2 has NO keep_on line
   '{"keep_on_pause_until":0,"hold1":"on"}' | Set-Content (Join-Path $Logs 'control\control.json') -Encoding ASCII
   foreach ($st in @($St1, $St2)) { '{"relay": true, "mode": "normal", "delay": 0, "metered": true, "wrapper": false}' | Set-Content $st -Encoding ASCII }
-  $mocks += Start-Process python -ArgumentList @((Join-Path $Repo 'tools\tuya_mock.py'), '--version', '3.5', '--port', '17501', '--id', 'mockdevice0001', '--state', $St1) -PassThru -WindowStyle Hidden
-  $mocks += Start-Process python -ArgumentList @((Join-Path $Repo 'tools\tuya_mock.py'), '--version', '3.3', '--port', '17502', '--id', 'mockdevice0002', '--state', $St2) -PassThru -WindowStyle Hidden
+  $mocks += Start-Process python -ArgumentList @((Join-Path $Repo 'tests\tuya_mock.py'), '--version', '3.5', '--port', '17501', '--id', 'mockdevice0001', '--state', $St1) -PassThru -WindowStyle Hidden
+  $mocks += Start-Process python -ArgumentList @((Join-Path $Repo 'tests\tuya_mock.py'), '--version', '3.3', '--port', '17502', '--id', 'mockdevice0002', '--state', $St2) -PassThru -WindowStyle Hidden
   Start-Sleep 3
   $cfgHashBefore = (Get-FileHash (Join-Path $Inst 'config.ini')).Hash
   $r = & (Join-Path $Inst 'battery_telemetry.exe') install --config (Join-Path $Inst 'config.ini') 2>&1 | Out-String
@@ -193,7 +193,7 @@ try {
   $e = & $exe explain BT-S406 2>&1 | Out-String
   Check 'new error code documented (explain BT-S406)' ($e -match 'Log drive not responding') $e
 
-  Section 'Manual rollback (Rollback.cmd path)'
+  Section 'Manual rollback (Update.cmd -> R)'
   $u = RunUpdate @('-Rollback', '-Yes', '-NoTray')
   Write-Host $u.Out
   Check 'rollback exit 0' ($u.Code -eq 0) "code $($u.Code)"

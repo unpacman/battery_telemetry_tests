@@ -1,5 +1,5 @@
 //! Offline import + local store of Tuya-cloud statistics (`bt-cloudstats-v1`), produced by
-//! `tools/tuya_smartlife_exporter.py`.  This is the home of everything the cloud knows that the 30 s local
+//! `tools/tuya_cloud.py`.  This is the home of everything the cloud knows that the 30 s local
 //! recording does not: lifetime totals, daily/monthly/hourly energy statistics and event logs, for ALL
 //! devices of the Smart Life account (not only the two plugs).
 //!

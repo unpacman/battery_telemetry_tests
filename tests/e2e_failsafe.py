@@ -21,7 +21,7 @@ def check(name, cond, extra=""):
 
 def setbatt(pct, ac=True, ch=True): open(BATT, "w").write(f"{pct} {int(ac)} {int(ch)} 0")
 def mock(ver, port, st, *extra):
-    p = subprocess.Popen([sys.executable, os.path.join(ROOT, "tools/tuya_mock.py"), "--version", ver, "--port", str(port), "--state", st, *extra], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); procs.append(p)
+    p = subprocess.Popen([sys.executable, os.path.join(ROOT, "tests/tuya_mock.py"), "--version", ver, "--port", str(port), "--state", st, *extra], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); procs.append(p)
 def mstate(st): return json.load(open(st))
 def mset(st, **kw):
     d = mstate(st); d.update(kw); json.dump(d, open(st + ".t", "w")); os.replace(st + ".t", st)
