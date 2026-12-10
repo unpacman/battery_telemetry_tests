@@ -28,6 +28,7 @@ mod engine;
 mod errcodes;
 mod export;
 mod history;
+mod keepon;
 mod maint;
 mod live;
 #[cfg(test)]
@@ -116,7 +117,10 @@ fn main() {
     };
     apply_path_flags(&args);
     let flag = |f: &str| args.iter().any(|a| a == f);
-    let cmd = pos.first().map(|s| s.as_str()).unwrap_or("run");
+    // `--version` / `--help` are flags, so the positional parser above drops them; without this they fell through to
+    // the default command `run` and STARTED THE DAEMON instead of printing (found by the v2.4 Windows CI smoke test).
+    let early = match args.first().map(|s| s.as_str()) { Some("--version") | Some("-V") => Some("version"), Some("--help") | Some("-h") => Some("help"), _ => None };
+    let cmd = early.unwrap_or_else(|| pos.first().map(|s| s.as_str()).unwrap_or("run"));
     let code = match cmd {
         "run" => cmd_run(&args, flag("--console"), flag("--debug")),
         "start" => cmd_start(&args),
