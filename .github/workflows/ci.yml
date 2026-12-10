@@ -1,0 +1,98 @@
+name: ci
+on:
+  push:
+    branches: [main, dev, 'release/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+  RUST_BACKTRACE: 1
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        shell: pwsh
+        run: |
+          rustup show
+          rustup target add x86_64-pc-windows-gnu
+          rustup component add clippy
+          rustc -Vv | Tee-Object -FilePath toolchain.txt
+          cargo -V | Tee-Object -FilePath toolchain.txt -Append
+          Get-Command x86_64-w64-mingw32-gcc -ErrorAction SilentlyContinue | Format-List | Out-String | Tee-Object -FilePath toolchain.txt -Append
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: win-${{ hashFiles('Cargo.lock') }}-v1
+      - name: Unit tests (native Windows, MSVC host)
+        shell: pwsh
+        run: cargo test --no-fail-fast 2>&1 | Tee-Object -FilePath test-windows.txt; exit $LASTEXITCODE
+      - name: Clippy
+        shell: pwsh
+        continue-on-error: true
+        run: cargo clippy --all-targets 2>&1 | Tee-Object -FilePath clippy.txt
+      - name: Release build (x86_64-pc-windows-gnu, as shipped)
+        shell: pwsh
+        run: |
+          cargo build --release --target x86_64-pc-windows-gnu 2>&1 | Tee-Object -FilePath build.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem target/x86_64-pc-windows-gnu/release/*.exe | ForEach-Object { "{0}  {1}  {2}" -f (Get-FileHash $_ -Algorithm SHA256).Hash.ToLower(), $_.Length, $_.Name } | Tee-Object -FilePath build.txt -Append
+      - name: Smoke (version, check-config, explain)
+        shell: pwsh
+        run: |
+          $e = "target/x86_64-pc-windows-gnu/release/battery_telemetry.exe"
+          & $e --version 2>&1 | Tee-Object -FilePath smoke.txt
+          & $e check-config --config config.ini 2>&1 | Tee-Object -FilePath smoke.txt -Append
+          & $e explain BT-C204 2>&1 | Tee-Object -FilePath smoke.txt -Append
+          "exit $LASTEXITCODE" | Tee-Object -FilePath smoke.txt -Append
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-ci
+          path: |
+            toolchain.txt
+            test-windows.txt
+            clippy.txt
+            build.txt
+            smoke.txt
+            target/x86_64-pc-windows-gnu/release/battery_telemetry.exe
+            target/x86_64-pc-windows-gnu/release/battery_tray.exe
+  linux-e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: lin-${{ hashFiles('Cargo.lock') }}-v1
+      - name: Build debug + unit tests
+        run: cargo test --no-fail-fast 2>&1 | tee test-linux.txt && cargo build 2>&1 | tail -3
+      - name: Deps
+        run: pip install tinytuya==1.17.4 cryptography
+      - name: E2E suites (mocks on loopback)
+        run: |
+          set +e
+          for t in e2e e2e_failsafe e2e_keepon e2e_hold e2e_net_isolation hostile_plug plug_enable e2e_fast e2e_resume e2e_rescue e2e_maint e2e_fallback e2e_backfill e2e_backfill_cli exporter_e2e menu_check; do
+            echo "=== $t" | tee -a e2e.txt
+            timeout 900 python3 tests/$t.py > "e2e_$t.log" 2>&1; rc=$?
+            tail -4 "e2e_$t.log" | tee -a e2e.txt
+            echo "RC $t $rc" | tee -a e2e.txt
+          done
+          ! grep -E "^RC .* [1-9][0-9]*$" e2e.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-e2e
+          path: |
+            test-linux.txt
+            e2e.txt
+            e2e_*.log
