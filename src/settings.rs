@@ -196,7 +196,7 @@ pub fn schema_json() -> serde_json::Value {
 /// Fixed set of things a `batterytelemetry://action?n=<nonce>&a=<name>` link may ask for.  No paths, no commands, no
 /// arguments: the applet decides what each name does.  Same per-run nonce as Apply.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Action { Menu, EditConfig, OpenLogs, PollNow }
+pub enum Action { Menu, EditConfig, OpenLogs, PollNow, Rebuild }
 
 /// `None` = not an action link (try `parse_url`); `Some(Err)` = an action link that is malformed.
 /// Everything after the scheme, normalised the way browsers may hand it over: `batterytelemetry://apply?…`,
@@ -221,7 +221,7 @@ pub fn parse_action(url: &str) -> Option<Result<(String, Action), String>> {
         let (k, v) = part.split_once('=').unwrap_or((part, ""));
         match k {
             "n" => nonce = v.chars().take(64).collect(),
-            "a" => act = match v { "menu" => Some(Action::Menu), "config" => Some(Action::EditConfig), "logs" => Some(Action::OpenLogs), "poll" => Some(Action::PollNow), _ => return Some(Err(format!("unknown action '{}'", v.chars().take(20).collect::<String>()))) },
+            "a" => act = match v { "menu" => Some(Action::Menu), "config" => Some(Action::EditConfig), "logs" => Some(Action::OpenLogs), "poll" => Some(Action::PollNow), "rebuild" => Some(Action::Rebuild), _ => return Some(Err(format!("unknown action '{}'", v.chars().take(20).collect::<String>()))) },
             _ => {}
         }
     }

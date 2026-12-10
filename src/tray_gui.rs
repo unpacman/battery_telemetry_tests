@@ -614,6 +614,11 @@ fn apply_link(args: &[String]) -> bool {
             Ok(super::settings::Action::EditConfig) => edit_config(&exe_dir),
             Ok(super::settings::Action::OpenLogs) => open(&data_dir),
             Ok(super::settings::Action::PollNow) => {}
+            // v2.4 "Update history": regenerate the dashboard page (the page reloads itself a few seconds later)
+            Ok(super::settings::Action::Rebuild) => {
+                use std::os::windows::process::CommandExt;
+                let _ = std::process::Command::new(exe_dir.join("battery_telemetry.exe")).args(["dashboard", "--no-open"]).creation_flags(0x0800_0000).spawn();
+            }
             Err(e) => unsafe { MessageBoxW(std::ptr::null_mut(), w(&format!("The action was not performed.\n\n{e}")).as_ptr(), w("Battery Telemetry").as_ptr(), MB_OK | MB_ICONWARNING); },
         }
         return true;

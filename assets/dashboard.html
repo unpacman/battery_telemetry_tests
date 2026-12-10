@@ -95,6 +95,13 @@ canvas{width:100%;display:block;outline:none}
 .tb:hover{border-color:var(--acc);color:var(--acc)}
 .tools select.fw{padding:2px 6px;font-size:12px}
 .cwrap{position:relative;touch-action:pan-y}
+.histbar a{color:var(--acc);font-weight:600}.histbar{display:flex;align-items:center;gap:12px;justify-content:space-between;padding:9px 14px;margin-bottom:14px;border-radius:10px;background:rgba(217,119,6,.10);border:1px solid rgba(217,119,6,.35);font-size:13px}
+.hsb{position:relative;height:12px;margin-top:2px;border-radius:6px;background:var(--card2);border:1px solid var(--line);cursor:pointer}
+.hsb.off{opacity:.45}.hsb .th,.vsb .th{position:absolute;border-radius:5px;background:var(--acc);opacity:.55;cursor:grab}
+.hsb .th{top:1px;bottom:1px;min-width:8px}.hsb .th:hover,.vsb .th:hover,.hsb .th.drag,.vsb .th.drag{opacity:.85}
+.hsb .th::before,.hsb .th::after{content:"";position:absolute;top:1px;bottom:1px;width:3px;border-radius:2px;background:var(--card);opacity:.9}
+.hsb .th::before{left:2px;cursor:ew-resize}.hsb .th::after{right:2px;cursor:ew-resize}
+.vsb{position:absolute;right:1px;width:10px;border-radius:5px;background:var(--card2);border:1px solid var(--line)}.vsb.off{display:none}.vsb .th{left:1px;right:1px;min-height:8px}
 .readout{margin-top:6px;font-size:12.5px;min-height:22px;overflow-x:auto}
 .readout .hint{color:var(--mut);font-size:12px}
 .readout table{width:auto;min-width:50%}.readout th{position:static;background:none;font-size:11px;padding:3px 12px 3px 0}.readout td{padding:3px 12px 3px 0}
@@ -153,7 +160,7 @@ pre.cmd{background:var(--card2);border:1px solid var(--line);padding:9px 11px;bo
   <button class="btn sm" id="refresh" data-tip="Reload the live data file once, right now. Useful when live updates are switched off in Settings → Dashboard, or when you want an instant refresh.">Refresh</button>
   <button class="btn sm" id="pollbtn" data-tip="Ask the service to read the battery and both plugs right now instead of waiting for the next regular check (normally answers within 1-2 seconds).">Poll now</button>
   <button class="btn sm" id="toolsbtn" data-tip="Open the control menu as administrator (Windows asks for permission), edit config.ini in Notepad, or open the logs folder - without hunting for them in the install folder. Click again to choose.">Tools ▾</button>
-  <button class="btn sm" id="wheelbtn" data-tip="Mouse-wheel behaviour over graphs. Zoom: the wheel zooms the time axis (Shift+wheel scrolls sideways). Scroll page: the wheel scrolls the page as usual and you zoom with the + / − buttons, drag and Shift+drag instead.">Wheel: zoom</button>
+  <select class="btn sm" id="wheelsel" aria-label="Mouse wheel over graphs" data-tip="What the mouse wheel / touchpad does over a graph. Zoom (fine / normal / fast): the wheel zooms the time axis at the pointer; Shift+wheel scrolls sideways, Ctrl+wheel zooms 4× finer, Alt+wheel zooms the vertical axis. Scroll page: the wheel scrolls the page as usual; use the scrollbar under each graph, the + / − buttons or drag instead."><option value="normal">Wheel: zoom</option><option value="fine">Wheel: zoom (fine)</option><option value="fast">Wheel: zoom (fast)</option><option value="page">Wheel: scroll page</option></select>
   <button class="btn sm" id="helpbtn" data-tip="Open the quick guide: what every part of this dashboard does, how to use the graphs, and the keyboard shortcuts (press ? at any time).">Guide ?</button>
   <button class="btn sm" id="themebtn" data-tip="Switch between automatic (follows Windows), dark and light appearance. Only changes how this page looks.">Theme: auto</button>
  </header>
@@ -234,7 +241,7 @@ function setNum(el,v,f){ // f(number)->string ; animates from the previous value
 const STD_HELP="Using the chart: move the pointer to read exact values (the numbers in the legend and the table below follow it). Click to pin point A, click again to pin point B: the table then shows both and the difference (B − A). Mouse wheel zooms, drag pans, Shift+drag zooms into a box, double-click resets. Click a legend chip to hide or show that line; double-click it to show only that line. “Fit Y” rescales the vertical axis to what is visible. Keys (chart focused): ← → pan, + − zoom, 0 reset, Esc clears pins.";
 const MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 const STEPS=[1,2,5,10,15,30,60,120,300,600,900,1800,3600,7200,10800,21600,43200,86400,172800,604800,1209600,2592000];
-const groups={};let ckey=0,wheelZoom=store.get("wheelzoom")!=="0";
+const groups={};let ckey=0,wheelZoom=store.get("wheelzoom")!=="0",wheelSpeed=store.get("wspeed")||"normal";
 const charts=new Set();
 function tickList(v0,v1,pw){const span=v1-v0;let st=STEPS[STEPS.length-1];for(const x of STEPS){if(span/x<=Math.max(2,pw/84)){st=x;break}}
  const off=-new Date(v0*1000).getTimezoneOffset()*60,out=[];for(let t=Math.ceil((v0+off)/st)*st-off;t<=v1+1e-6;t+=st)out.push(t);return{ticks:out,step:st}}
@@ -255,7 +262,7 @@ function setView(cv,v){const o=cv._o;if(!o.x.length)return;const f=extent(o),min
  const full=a<=f[0]+1e-9&&b>=f[1]-1e-9,val=full?null:[a,b];cv._s.follow=0;syncFollow(cv);
  if(o.group){(groups[o.group]=groups[o.group]||{view:null}).view=val;for(const c of charts)if(c._o&&c._o.group===o.group){c._s.dirty=true;paint(c)}}else{cv._s.view=val;cv._s.dirty=true;paint(cv)}}
 function syncFollow(cv){const sel=cv._w.querySelector(".fw");if(sel)sel.value=String(cv._s.follow||0)}
-function resetView(cv){const o=cv._o;cv._s.follow=0;if(o.group){(groups[o.group]=groups[o.group]||{}).view=null;for(const c of charts)if(c._o&&c._o.group===o.group){c._s.view=null;c._s.dirty=true;paint(c)}}else{cv._s.view=null;cv._s.dirty=true;paint(cv)}syncFollow(cv)}
+function resetView(cv){const o=cv._o;cv._s.follow=0;cv._s.yz=null;if(o.group){(groups[o.group]=groups[o.group]||{}).view=null;for(const c of charts)if(c._o&&c._o.group===o.group){c._s.view=null;c._s.dirty=true;paint(c)}}else{cv._s.view=null;cv._s.dirty=true;paint(cv)}syncFollow(cv)}
 function zoomAt(cv,fx,k){if(!cv._o.x.length)return;const v=curView(cv),c=v[0]+(v[1]-v[0])*fx;setView(cv,[c-(c-v[0])*k,c+(v[1]-c)*k])}
 function panBy(cv,frac){if(!cv._o.x.length)return;const v=curView(cv),d=(v[1]-v[0])*frac;setView(cv,[v[0]+d,v[1]+d])}
 function mkChart(parent,o){
@@ -305,6 +312,19 @@ function mkChart(parent,o){
  btn("?","Open or close the explanation of this chart.",()=>{const d=w.querySelector("details");d.open=!d.open});
  w.querySelector(".exb").textContent=(cv._explain?cv._explain+"\n\n":"")+STD_HELP;
  const cw=w.querySelector(".cwrap");
+ {const h=document.createElement("div"),ht=document.createElement("div"),v=document.createElement("div"),vt=document.createElement("div");
+  h.className="hsb off";ht.className="th";h.appendChild(ht);h._th=ht;h.setAttribute("role","scrollbar");h.setAttribute("aria-orientation","horizontal");
+  h.setAttribute("data-tip","Time scrollbar: the blue part is the period on screen. Drag it to move through time, drag one of its ends to zoom, click beside it to jump one screen. Double-click the graph to see everything again.");
+  v.className="vsb off";vt.className="th";v.appendChild(vt);v._th=vt;v.setAttribute("role","scrollbar");v.setAttribute("data-tip","Value scrollbar (after Alt+wheel zoom): drag to move up/down. Double-click the graph to reset.");
+  cw.after(h);cw.appendChild(v);cv._hsb=h;cv._vsb=v;
+  ht.addEventListener("pointerdown",e=>{e.preventDefault();e.stopPropagation();const r=ht.getBoundingClientRect(),edge=e.clientX-r.left<7?"l":r.right-e.clientX<7?"r":"m",f=extent(cv._o),v0=curView(cv),pw=h.clientWidth,sp=f[1]-f[0];
+   ht.setPointerCapture(e.pointerId);ht.classList.add("drag");
+   const mv=ev=>{const d=(ev.clientX-e.clientX)/pw*sp;if(edge==="m")setView(cv,[v0[0]+d,v0[1]+d]);else if(edge==="l")setView(cv,[Math.min(v0[0]+d,v0[1]-1),v0[1]]);else setView(cv,[v0[0],Math.max(v0[1]+d,v0[0]+1)])};
+   const up=()=>{ht.classList.remove("drag");ht.removeEventListener("pointermove",mv);ht.removeEventListener("pointerup",up)};ht.addEventListener("pointermove",mv);ht.addEventListener("pointerup",up)});
+  h.addEventListener("pointerdown",e=>{if(e.target!==h)return;const r=ht.getBoundingClientRect();panBy(cv,e.clientX<r.left?-.9:.9)});
+  vt.addEventListener("pointerdown",e=>{e.preventDefault();e.stopPropagation();const z0=(cv._s.yz||[0,1]).slice(),ph=v.clientHeight;vt.setPointerCapture(e.pointerId);vt.classList.add("drag");
+   const mv=ev=>{let d=-(ev.clientY-e.clientY)/ph,a=z0[0]+d,b=z0[1]+d;if(a<0){b-=a;a=0}if(b>1){a-=b-1;b=1}cv._s.yz=[a,b];cv._s.dirty=true;paint(cv)};
+   const up=()=>{vt.classList.remove("drag");vt.removeEventListener("pointermove",mv);vt.removeEventListener("pointerup",up)};vt.addEventListener("pointermove",mv);vt.addEventListener("pointerup",up)})}
  const plotGeom=()=>{const m=cv._m;return m};
  const frac=e=>{const r=cv.getBoundingClientRect(),m=plotGeom();return m?Math.max(0,Math.min(1,(e.clientX-r.left-m.ML)/m.pw)):.5};
  const idxAt=e=>{const m=plotGeom(),o=cv._o;if(!m)return null;const r=cv.getBoundingClientRect(),xv=m.v0+((e.clientX-r.left-m.ML)/m.pw)*(m.v1-m.v0);
@@ -324,8 +344,11 @@ function mkChart(parent,o){
  cv.addEventListener("mouseleave",()=>{clearTimeout(hideT);hideT=setTimeout(()=>{cv._s.hover=null;$("#ctip").style.display="none";paint(cv,true)},500)});
  cv.addEventListener("dblclick",e=>{e.preventDefault();resetView(cv);cv._s.pins.length=0;paint(cv,true)});
  cv.addEventListener("wheel",e=>{if(!cv._m||!wheelZoom)return;e.preventDefault();
-  if(e.shiftKey||Math.abs(e.deltaX)>Math.abs(e.deltaY)){panBy(cv,(e.deltaX||e.deltaY)>0?.15:-.15);return}zoomAt(cv,frac(e),e.deltaY<0?.78:1.28)},{passive:false});
- cv.addEventListener("keydown",e=>{const k=e.key;if(k==="ArrowLeft"){panBy(cv,-.2)}else if(k==="ArrowRight"){panBy(cv,.2)}else if(k==="+"||k==="="){zoomAt(cv,.5,.7)}else if(k==="-"){zoomAt(cv,.5,1.4)}else if(k==="0"){resetView(cv)}else if(k==="Escape"){cv._s.pins.length=0;paint(cv,true)}else return;e.preventDefault()});
+  const dx=wheelPx(e,e.deltaX),dy=wheelPx(e,e.deltaY),sp=(WSPEED[wheelSpeed]||1)*(e.ctrlKey?.25:1),cl=v=>Math.max(-240,Math.min(240,v));
+  if(e.altKey){const r=cv.getBoundingClientRect(),m=cv._m;yZoom(cv,Math.max(0,Math.min(1,1-(e.clientY-r.top-m.MT)/m.ph)),Math.exp(cl(dy)*.0014*sp));return}
+  if(e.shiftKey||Math.abs(dx)>Math.abs(dy)){panBy(cv,cl(dx||dy)/Math.max(200,cv._m.pw)*.6*sp);return}
+  zoomAt(cv,frac(e),Math.exp(cl(dy)*.0014*sp))},{passive:false});
+ cv.addEventListener("keydown",e=>{const k=e.key;if(k==="ArrowLeft"){panBy(cv,-.2)}else if(k==="ArrowRight"){panBy(cv,.2)}else if(k==="+"||k==="="){zoomAt(cv,.5,.7)}else if(k==="-"){zoomAt(cv,.5,1.4)}else if(k==="0"){resetView(cv)}else if(k==="PageUp"){panBy(cv,-.9)}else if(k==="PageDown"){panBy(cv,.9)}else if(k==="Escape"){cv._s.pins.length=0;paint(cv,true)}else return;e.preventDefault()});
  const legend=w.querySelector(".legend");
  legend.addEventListener("click",e=>{const b=e.target.closest(".lg");if(!b)return;const id=b.dataset.id,h=cv._s.hidden;h.has(id)?h.delete(id):h.add(id);store.set("hid_"+cv._key,JSON.stringify([...h]));cv._s.dirty=true;paint(cv)});
  legend.addEventListener("dblclick",e=>{const b=e.target.closest(".lg");if(!b)return;const ids=cv._o.series.map(x=>String(sLabel(x))),h=cv._s.hidden,only=ids.every(i=>i===b.dataset.id||h.has(i))&&!h.has(b.dataset.id);
@@ -352,7 +375,20 @@ function paint(cv,overlayOnly){
   if(bs.width!==cv.width||bs.height!==cv.height){bs.width=cv.width;bs.height=cv.height}
   if(s.dirty||!cv._m){s.dirty=false;drawBase(cv,bs.getContext("2d"),ser,{W,Hh,ML,MR,MT,MB,pw,ph,n,dpr})}}
  const g=cv.getContext("2d");g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,cv.width,cv.height);g.drawImage(bs,0,0);g.setTransform(dpr,0,0,dpr,0,0);
- if(cv._m)drawOverlay(cv,g,ser);updateLegend(cv,ser);updateReadout(cv,ser)}
+ if(cv._m)drawOverlay(cv,g,ser);updateLegend(cv,ser);updateReadout(cv,ser);updSB(cv)}
+/* v2.4 SCROLLBARS: horizontal = visible time window (drag to pan, drag an end to zoom, click the track to page);
+   vertical = visible value range, shown only after a vertical zoom (Alt+wheel). */
+function updSB(cv){const h=cv._hsb,v=cv._vsb,m=cv._m;if(!h)return;if(!m){h.style.visibility="hidden";v.classList.add("off");return}h.style.visibility="";
+ const o=cv._o,f=extent(o),w=curView(cv),sp=(f[1]-f[0])||1,a=(w[0]-f[0])/sp,b=(w[1]-f[0])/sp;
+ h.style.marginLeft=m.ML+"px";h.style.width=m.pw+"px";h._th.style.left=(a*100)+"%";h._th.style.width=Math.max(.5,(b-a)*100)+"%";h.classList.toggle("off",a<=1e-9&&b>=1-1e-9);
+ h.setAttribute("aria-valuenow",String(Math.round(a*100)));
+ const z=cv._s.yz||[0,1];v.style.top=m.MT+"px";v.style.height=m.ph+"px";v._th.style.top=((1-z[1])*100)+"%";v._th.style.height=Math.max(1,(z[1]-z[0])*100)+"%";v.classList.toggle("off",z[0]<=1e-9&&z[1]>=1-1e-9)}
+function yZoom(cv,fy,k){const z=cv._s.yz||[0,1],c=z[0]+(z[1]-z[0])*fy;let a=c-(c-z[0])*k,b=c+(z[1]-c)*k;if(b-a>=1){a=0;b=1}if(b-a<.002){const m=(a+b)/2;a=m-.001;b=m+.001}
+ if(a<0){b-=a;a=0}if(b>1){a-=b-1;b=1}cv._s.yz=(a<=0&&b>=1)?null:[Math.max(0,a),Math.min(1,b)];cv._s.dirty=true;paint(cv)}
+/* Wheel input normalised across devices: a mouse notch (~100 px) zooms ~15 %, a touchpad's many small events add up
+   smoothly to the same amount per distance.  Ctrl = 4x finer, Alt = vertical zoom; speed (fine/normal/fast) is per browser. */
+const WSPEED={fine:.4,normal:1,fast:2.2};
+function wheelPx(e,d){return d*(e.deltaMode===1?16:e.deltaMode===2?400:1)}
 function drawBase(cv,g,ser,L){
  const o=cv._o,s=cv._s,{W,Hh,ML,MR,MT,pw,ph,n,dpr}=L;g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,W,Hh);g.font='11px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif';
  if(!n){g.fillStyle=css("--mut");g.textAlign="center";g.fillText("No data in this range",W/2,Hh/2);cv._m=null;return}
@@ -361,7 +397,8 @@ function drawBase(cv,g,ser,L){
  const rng=ax=>{let mn=Infinity,mx=-Infinity;const a0=s.fitY?i0:0,a1=s.fitY?i1:n-1;
   for(const q of ser){const x=q.x;if((x.axis||0)!==ax||q.hid)continue;for(let i=a0;i<=a1;i++){const v=x.y[i];if(v==null||!isFinite(v))continue;if(v<mn)mn=v;if(v>mx)mx=v}if(x.type==="bar"||x.type==="area"){mn=Math.min(mn,0)}}
   if(ax===0&&o.ymin!=null)mn=o.ymin;if(ax===0&&o.ymax!=null)mx=o.ymax;if(!isFinite(mn)){mn=0;mx=1}if(mx-mn<1e-9){mx=mn+1;mn=Math.min(mn,mx-2)}
-  const p=(mx-mn)*(o.ymax!=null&&ax===0?0:.08);const lo=o.ymin!=null&&ax===0?mn:(mn>=0&&mn-p<0?0:mn-p);return[lo,mx+p]};
+  const p=(mx-mn)*(o.ymax!=null&&ax===0?0:.08);const lo=o.ymin!=null&&ax===0?mn:(mn>=0&&mn-p<0?0:mn-p);
+  const z=s.yz;if(z&&(z[0]>0||z[1]<1)){const d=mx+p-lo;return[lo+d*z[0],lo+d*z[1]]}return[lo,mx+p]};
  const R=[rng(0),rng(1)],ypx=(x,v)=>{const r=R[x.axis===1?1:0];return MT+ph-(v-r[0])/(r[1]-r[0])*ph};
  // bands (offline periods)
  g.fillStyle=css("--gap");for(const b of o.bands||[]){const a=Math.max(v0,b[0]),c=Math.min(v1,b[1]);if(c<a)continue;const x0=xp(a),x1=xp(c);g.fillRect(x0,MT,Math.max(2,x1-x0),ph)}
@@ -381,7 +418,9 @@ function drawBase(cv,g,ser,L){
  g.save();g.beginPath();g.rect(ML,MT-2,pw,ph+4);g.clip();
  const cnt=i1-i0+1,env=!o.cat&&cnt>pw*1.4;
  for(const q of ser){if(q.hid)continue;const x=q.x,col=css(x.color);g.strokeStyle=col;g.fillStyle=col;const Y=v=>ypx(x,v);
-  if(x.type==="bar"){const unit=pw/span,bw=Math.max(1,Math.min(40,unit*.72)),z=Y(0);g.globalAlpha=.85;for(let i=i0;i<=i1;i++){const v=x.y[i];if(v==null)continue;const xx=xp(o.cat?i:o.x[i]);g.fillRect(xx-bw/2,Math.min(z,Y(v)),bw,Math.max(1,Math.abs(Y(v)-z)))}g.globalAlpha=1;continue}
+  if(x.type==="bar"){/* v2.4: several bar series sit side by side (they used to be drawn on top of each other) */
+   const bars=ser.filter(r=>!r.hid&&r.x.type==="bar"),nb=bars.length,j=bars.indexOf(q),unit=pw/span,tot=Math.max(1,Math.min(40*nb,unit*.78)),bw=Math.max(1,tot/nb-(nb>1?1:0)),z=Y(0);
+   g.globalAlpha=.88;for(let i=i0;i<=i1;i++){const v=x.y[i];if(v==null)continue;const xx=xp(o.cat?i:o.x[i])-tot/2+j*(tot/nb);g.fillRect(xx,Math.min(z,Y(v)),bw,Math.max(1,Math.abs(Y(v)-z)))}g.globalAlpha=1;continue}
   g.lineWidth=1.7;g.lineJoin="round";g.beginPath();let pen=false,last=-1;const gap=(o.gap||GAPMAX);
   const pt=(i,v)=>{const xx=xp(o.cat?i:o.x[i]),yy=Y(v);if(pen&&!o.cat&&o.x[i]-o.x[last]>gap)pen=false;if(!pen){g.moveTo(xx,yy);pen=true}else{if(x.step&&!env&&last>=0&&x.y[last]!=null)g.lineTo(xx,Y(x.y[last]));g.lineTo(xx,yy)}last=i};
   if(!env){for(let i=i0;i<=i1;i++){const v=x.y[i];if(v==null||!isFinite(v)){pen=false;continue}pt(i,v)}}
@@ -467,7 +506,15 @@ $("#nav").innerHTML='<div class="brand"><svg viewBox="0 0 24 24" fill="none" str
 $("#ver").textContent="v"+BOOT.version;if(TH){const n=$("#thinnote");n.style.display="block";n.textContent="ℹ To keep this page fast, data older than 14 days is shown in "+(TH.bucket/60)+"-minute steps ("+TH.from.toLocaleString()+" readings in total; every switch and offline period is kept). The recorded files are complete: CSV export from the command line (export) has everything."}
 const built={};
 function setTab(t){if(!TABS.some(x=>x[0]===t))t="overview";tab=t;$$(".tab").forEach(b=>b.classList.toggle("on",b.dataset.t===t));$$("section.page").forEach(s=>s.classList.toggle("on",s.id==="p-"+t));
- $("#ptitle").textContent=TABS.find(x=>x[0]===t)[1];if(!built[t]){built[t]=1;BUILD[t]()}else if(REFRESH[t])REFRESH[t]();requestAnimationFrame(redrawAll);store.set("tab",t);try{history.replaceState(null,"","#"+t)}catch(e){}$("#applybar").classList.toggle("show",t==="settings"&&Object.keys(pend).length>0)}
+ $("#ptitle").textContent=TABS.find(x=>x[0]===t)[1];if(!built[t]){built[t]=1;BUILD[t]()}else if(REFRESH[t])REFRESH[t]();requestAnimationFrame(redrawAll);store.set("tab",t);try{history.replaceState(null,"","#"+t)}catch(e){}$("#applybar").classList.toggle("show",t==="settings"&&Object.keys(pend).length>0);histBar()}
+/* v2.4: the history pages are a snapshot made when this page was generated; say so and offer a one-click update. */
+const HIST_TABS=["battery","plugs","energy","explorer"];
+function histBar(){if(!HIST_TABS.includes(tab))return;const sec=$("#p-"+tab),wrap=sec&&sec.querySelector(".wrap");if(!wrap)return;let b=wrap.querySelector(".histbar");
+ const last=N?C.ts[N-1]:0,now=live&&live.ts?live.ts:Date.now()/1e3,age=now-last;
+ if(age<900){if(b)b.remove();return}
+ if(!b){b=document.createElement("div");b.className="histbar";b.setAttribute("role","status");wrap.prepend(b)}
+ setHTML(b,'<span>History on this page ends <b>'+(last?fmt(last).slice(0,16):"–")+'</b> ('+ago(age)+' ago), when the page was generated. Live values on <a href="#overview">Overview</a> are current.</span><button class="btn sm" id="hb-'+tab+'"'+tipA("Ask the taskbar app to rebuild this page with all history up to now (takes a few seconds; the page reloads by itself). Your zoom, saved views and settings are kept.")+'>Update history</button>');
+ const btn=$("#hb-"+tab);if(btn)btn.onclick=()=>{if(!actionLink("rebuild"))return;btn.disabled=true;btn.textContent="Updating…";toast("Rebuilding the page with the latest history… it reloads in a few seconds. If Windows asks to open “Battery Telemetry”, choose Open.","",9000);setTimeout(()=>location.reload(),9000)}}
 $("#nav").addEventListener("click",e=>{const b=e.target.closest(".tab");if(b)setTab(b.dataset.t)});
 
 /* ───────── theme ───────── */
@@ -486,12 +533,19 @@ function loadScript(url,name){return new Promise(res=>{const s=document.createEl
 let pulling=null;
 /* Reload the three small data files in parallel and merge them.  Only ONE reload runs at a time (a second request
    joins the running one), so slow disks/antivirus can never pile up overlapping reloads that blank the page. */
-function pull(){if(pulling)return pulling;pulling=(async()=>{try{
- delete window.BT_LIVE;delete window.BT_TRAY;delete window.BT_NOW;
- const nowUrl=BOOT.liveUrl.replace(/live\.js$/,"live_now.js");
- const [a]=await Promise.all([loadScript(BOOT.liveUrl),loadScript(BOOT.trayUrl),loadScript(nowUrl)]);
- if(a&&window.BT_LIVE){live=window.BT_LIVE;liveErr=false;mergeNow(live,window.BT_NOW)}else liveErr=true;liveTs=live?live.ts||0:0;
- tray=window.BT_TRAY||tray;onLive()}finally{pulling=null}})();return pulling}
+/* v2.4 DISK-FRIENDLY: every tick reads only live_now.js (~0.4 KB).  live.js (~60 KB, history ring + settings + alerts)
+   is read again only when the service has written a new cycle since (or the nonce changed, or `full` is asked for by
+   Refresh / Apply / a tab that needs it); tray_live.js at most every 60 s.  2.3 read all three every 5 s (≈1 GB/day). */
+let lastFull=0,lastTray=0,fullTs=0;
+function pull(full){if(pulling)return pulling;pulling=(async()=>{try{
+ delete window.BT_NOW;const nowUrl=BOOT.liveUrl.replace(/live\.js$/,"live_now.js");
+ const okNow=await loadScript(nowUrl),N2=okNow?window.BT_NOW:null;
+ const need=full||!live||!N2||N2.nonce!==live.nonce||(N2.ts-fullTs)>=Math.max(5,(live.poll_secs||30)-2)||Date.now()-lastFull>120000;
+ if(need){delete window.BT_LIVE;const jobs=[loadScript(BOOT.liveUrl)];const tr=Date.now()-lastTray>60000||full;if(tr){delete window.BT_TRAY;jobs.push(loadScript(BOOT.trayUrl))}
+  const [a]=await Promise.all(jobs);lastFull=Date.now();if(tr){lastTray=Date.now();tray=window.BT_TRAY||tray}
+  if(a&&window.BT_LIVE){live=window.BT_LIVE;fullTs=live.ts||0;liveErr=false}else liveErr=true}
+ else if(!okNow&&!live)liveErr=true;
+ if(live&&N2)mergeNow(live,N2);liveTs=live?live.ts||0:0;onLive()}finally{pulling=null}})();return pulling}
 /* live_now.js is written every 5 s by the service (battery %, relays, holds, last settings result); live.js every poll cycle. */
 function mergeNow(L,N){if(!L||!N||N.nonce!==L.nonce||!(N.ts>=L.ts))return;L.ts=N.ts;
  if(N.battery&&L.battery)Object.assign(L.battery,N.battery);else if(N.battery)L.battery=N.battery;
@@ -499,7 +553,7 @@ function mergeNow(L,N){if(!L||!N||N.nonce!==L.nonce||!(N.ts>=L.ts))return;L.ts=N
  (N.plugs||[]).forEach(q=>{const p=(L.plugs||[]).find(x=>x.index===q.index);if(p){Object.assign(p,{online:q.online,checked:q.checked,relay:q.relay,power_w:q.power_w,hold:q.hold});if(q.always_on){if(p.always_on&&typeof p.always_on==="object")p.always_on.state=q.always_on;else p.always_on={state:q.always_on}}}});
  if(N.disk_ok!=null){L.health=L.health||{};L.health.disk_ok=N.disk_ok}}
 function cfgErr(){const e=$("#cfgerr"),m=live&&live.config_error;if(!e)return;if(m){e.style.display="block";e.textContent="⚠ config.ini has an error and was NOT applied — the previous settings are still active.\n"+m+"\nFix the file (Tools ▾ → Edit config.ini); the previous version is kept as config.ini.bak."}else e.style.display="none"}
-function onLive(){pillUpdate();cfgErr();if(tab==="overview"&&built.overview)REFRESH.overview();if(tab==="settings"&&built.settings)REFRESH.settings();if(tab==="alerts"&&built.alerts)REFRESH.alerts();if(built.battery&&tab==="battery")batteryNow();checkApplyResult();requestAnimationFrame(revalidateTip)}
+function onLive(){pillUpdate();cfgErr();histBar();if(tab==="overview"&&built.overview)REFRESH.overview();if(tab==="settings"&&built.settings)REFRESH.settings();if(tab==="alerts"&&built.alerts)REFRESH.alerts();if(built.battery&&tab==="battery")batteryNow();checkApplyResult();requestAnimationFrame(revalidateTip)}
 /* NOTE: the Battery/Plugs/Energy/Cloud/Explorer tabs show recorded history, which does not change on a live tick; only the "Battery health (now)" card does. Rebuilding their charts every few seconds used to reset zoom, pins and hover. */
 function pillUpdate(){const p=$("#livepill"),t=$("#livetxt");p.className="pill";
  if(!liveOn()){p.classList.add("warn");t.textContent="Live updates off";return}
@@ -513,11 +567,11 @@ setInterval(pillUpdate,1000);
 document.addEventListener("click",e=>{if(!e.target.closest(".xpw"))$$(".xpw.open").forEach(z=>z.classList.remove("open"))});
 function actionLink(a){if(!live||!live.nonce){toast("The monitoring service is not running (no live data).","bad",6000);return false}const el=document.createElement("a");el.href="batterytelemetry://action?n="+encodeURIComponent(live.nonce)+"&a="+a;el.style.display="none";document.body.appendChild(el);el.click();el.remove();return true}
 $("#pollbtn").onclick=async()=>{if(!actionLink("poll"))return;const b=$("#pollbtn"),t0=live&&live.ts;b.disabled=true;b.textContent="Polling…";toast("Asked the service to poll now. If Windows asks to open “Battery Telemetry”, choose Open.","",4000);
- for(let i=0;i<8;i++){await new Promise(r=>setTimeout(r,1000));await pull();if(live&&live.ts>t0)break}b.disabled=false;b.textContent="Poll now"};
+ for(let i=0;i<8;i++){await new Promise(r=>setTimeout(r,1000));await pull(true);if(live&&live.ts>t0)break}b.disabled=false;b.textContent="Poll now"};
 $("#toolsbtn").onclick=e=>{let m=$("#toolsmenu");if(m){m.remove();return}m=document.createElement("div");m.id="toolsmenu";m.className="card";m.style.cssText="position:fixed;top:54px;right:150px;z-index:50;padding:6px;display:flex;flex-direction:column;gap:4px";
  [["menu","Open control menu (administrator)…"],["config","Edit config.ini"],["logs","Open logs folder"]].forEach(([a,t])=>{const b=document.createElement("button");b.className="btn sm";b.textContent=t;b.onclick=()=>{m.remove();actionLink(a)};m.appendChild(b)});document.body.appendChild(m);setTimeout(()=>document.addEventListener("click",function f(ev){if(!m.contains(ev.target)){m.remove()}document.removeEventListener("click",f)},{once:false}),0)};
 $("#refresh").onclick=async()=>{const b=$("#refresh");if(b.disabled)return;b.disabled=true;const t=b.textContent;b.textContent="Refreshing…";const t0=performance.now();
- try{await pull();const age=live?Math.max(0,Date.now()/1e3-live.ts):null;await new Promise(r=>setTimeout(r,Math.max(0,400-(performance.now()-t0))));
+ try{await pull(true);const age=live?Math.max(0,Date.now()/1e3-live.ts):null;await new Promise(r=>setTimeout(r,Math.max(0,400-(performance.now()-t0))));
   if(liveErr||!live)toast("No live data: is the service running?","bad",5000);else toast("Updated ✓ — service data is "+ago(age)+" old","ok",2500)}finally{b.disabled=false;b.textContent=t}};
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&liveOn())pull()});
 
@@ -531,7 +585,7 @@ BUILD.overview=function(){
  '<div style="flex:1;min-width:260px"><div class="grid g4" id="o-tiles"></div></div></div></div>'+
  '<h2 class="t">Smart plugs</h2><div class="grid g2" id="o-plugs"></div>'+
  '<h2 class="t">Live graphs</h2><div class="grid g2"><div class="card"><h3>Battery level &amp; charge rate <i style="color:var(--b)">Battery %</i><i style="color:var(--i)">Rate mAh/h</i></h3><div id="o-ch1"></div></div><div class="card"><h3>Plug power <i style="color:var(--w1)" id="o-l1"></i><i style="color:var(--w2)" id="o-l2"></i></h3><div id="o-ch2"></div></div></div>'+
- '<div class="note" id="o-note"></div><h2 class="t">Automation</h2><div class="card" id="o-auto"></div></div>';
+ '<div class="note" id="o-note"></div></div>';
  const T=[["rate","Charge / discharge rate","Current battery current expressed in mAh per hour: positive = charging, negative = discharging. Computed as power (mW) ÷ battery voltage (V), exactly like the PureBattery add-on. It follows the real load, so it jumps with CPU/screen use. Needs a battery that reports its rate to Windows; shows – otherwise."],
  ["pw","Battery power","Power flowing into (+) or out of (−) the battery, in watts, as reported by the battery driver. While discharging this is what the laptop is drawing."],
  ["volt","Battery voltage","Battery pack voltage reported by the driver. Together with power it gives the mAh rate."],
@@ -549,7 +603,9 @@ BUILD.overview=function(){
  const c1=mkChart($("#o-ch1"),{key:"live_batt",group:"live",live:true,x:[],series:[],h:250,tip:"Live battery graph: hover for values, click to pin, wheel to zoom, drag to pan.",explain:"Blue = battery percentage (left axis, stepped because it changes in whole percent). Pink = charge(+) / discharge(−) rate in mAh per hour (right axis); above zero the battery is charging, below zero it is draining. The window picker above chooses how much recent history is shown; zooming or panning by hand overrides it."}),c2=mkChart($("#o-ch2"),{key:"live_plug",group:"live",live:true,x:[],series:[],h:250,tip:"Live plug power graph.",explain:"Watts measured by each smart plug. Both live graphs share the same time window and zoom: zoom one and the other follows, so you can line up a power change with a battery change."});
  BUILD.overview.c=[c1,c2];REFRESH.overview()};
 /* v2.4 SYSTEM HEALTH: one line per subsystem answers "is anything wrong?" at a glance (colour + words, never colour alone). */
-function aoState(pl){const a=pl&&pl.always_on;return !a?null:typeof a==="string"?a:a.state||null}
+function aoState(pl){const a=pl&&pl.always_on;if(a)return typeof a==="string"?a:a.state||null;
+ /* a service older than 2.4 does not publish the supervisor state: derive it from what it does publish */
+ if(!pl||!pl.keep_on)return null;if(pl.hold&&pl.hold!=="auto")return"held";if(!pl.checked&&!pl.online)return"unknown";if(!pl.online)return"unreachable";return pl.relay===true?"on":pl.relay===false?"restoring":"unknown"}
 const AO={on:["ok","Always-On Socket protected","It is ON and the service switches it back ON within seconds if anything turns it off."],
  restoring:["warn","Restoring the Always-On Socket","It was found OFF and is being switched back ON now."],
  unreachable:["bad","Always-On Socket unreachable","The plug does not answer (power cut, Wi-Fi). The service keeps retrying: after 15 s, 30 s, then every poll interval, and switches it back ON as soon as it answers."],
@@ -594,6 +650,8 @@ REFRESH.overview=function(){
   $("#t-eta").textContent=b.eta_min==null?"–":dur(b.eta_min);$("#s-eta").textContent=b.eta_min==null?"":b.charging?"until full":"until empty";
   setNum($("#t-cap"),b.cap_mah,x=>th(x)+" mAh");setNum($("#t-full"),b.full_mah,x=>th(x)+" mAh");setNum($("#t-design"),b.design_mah,x=>th(x)+" mAh");
   setNum($("#t-health"),b.health_pct,x=>Math.round(x)+" %");setNum($("#t-cyc"),b.cycles,x=>th(x))}
+ /* v2.4: a tile the battery cannot fill (e.g. charge cycles on many laptops) is hidden instead of showing "–" forever */
+ if(b)[["cyc","cycles"],["design","design_mah"],["full","full_mah"],["health","health_pct"],["cap","cap_mah"],["volt","voltage_mv"],["pw","rate_mw"]].forEach(([id,k])=>{const t=$("#t-"+id);if(t)t.closest(".tile").style.display=b[k]==null?"none":""});
  const nm=names();
  [1,2].forEach(n=>{const pl=live&&live.plugs&&live.plugs.find(x=>x.index===n);const card=$("#pc"+n);card.style.display=pl||hasPlug(n)?"":"none";if(!pl)return;
   $("#pn"+n).textContent=pl.name;const tags=[];
@@ -608,8 +666,7 @@ REFRESH.overview=function(){
  if(cs){cs[0]._o={x,gap:Math.max(120,(live?live.poll_secs:30)*4),h:250,series:[{y:rg.map(r=>r[1]),color:"--b",unit:"%",label:"Battery",dec:0,step:true,tip:"Battery charge level in percent."},{y:rg.map(r=>r[7]),color:"--i",unit:"mAh/h",label:"Rate",dec:0,axis:1,sign:true,tip:"Charge (+) or discharge (−) current in mAh per hour = battery power ÷ voltage."}],ymin:0,ymax:100};
   cs[1]._o={x,gap:Math.max(120,(live?live.poll_secs:30)*5),h:250,series:[{y:rg.map(r=>r[3]),color:"--w1",unit:"W",label:()=>nm[0],tip:"Power measured by plug 1."},{y:rg.map(r=>r[4]),color:"--w2",unit:"W",label:()=>nm[1],tip:"Power measured by plug 2."}]};
   $("#o-l1").textContent=nm[0];$("#o-l2").textContent=nm[1];cs.forEach(c=>plot(c,c._o))}
- if(live){const ch=live.charge;setHTML($("#o-auto"),'<div class="row" style="gap:22px"><span'+tipA("Smart charging switches the charger plug ON when the battery falls to the lower limit and OFF when it reaches the upper limit, to protect battery health.")+'>Smart charging: <b>'+(ch.enabled?"on":"off")+'</b></span><span'+tipA("The charger plug is switched ON at or below this level.")+'>ON ≤ <b>'+ch.on_below+'%</b></span><span'+tipA("The charger plug is switched OFF at or above this level.")+'>OFF ≥ <b>'+ch.off_above+'%</b></span><span'+tipA("At or below this level the charger is forced ON immediately, ignoring the debounce delay, and you get an alert.")+'>Emergency ≤ <b>'+ch.emergency+'%</b></span>'+
-  '<span'+tipA("The service only talks to the plugs once the local network is confirmed (Wi-Fi may start slowly after boot or wake).")+'>Network gate: <b>'+(live.net_open?"open":"waiting")+'</b></span>'+(live.keep_on_paused_until*1000>Date.now()?'<span class="badge hold"'+tipA("Always-on enforcement is paused (tray menu → Pause always-on socket). It resumes automatically.")+'>always-on paused until '+fmt(live.keep_on_paused_until).slice(11,16)+'</span>':'')+'</div>')}
+ 
  $("#o-note").textContent=liveOn()?"Counters and graphs update by themselves every "+liveEvery()+" s while this page is open.":"Live updates are switched off (Settings → Dashboard). Use Refresh to update once."}
 function liveEmptyNote(){$("#o-note").textContent="No live data yet. Check that the BatteryTelemetry service is running (the taskbar icon's menu → Restart monitoring service) and that this page can read "+BOOT.logDir+"\\live.js."}
 
@@ -667,7 +724,7 @@ REFRESH.plugs=function(){
 function cloudEnergyMetric(d){const ks=Object.keys(d.daily||{}).concat(Object.keys(d.monthly||{}));return ks.find(k=>k==="add_ele")||ks.find(k=>/ele|energy|kwh/i.test(k))||null}
 function localDaily(n,w){const m={};for(let i=1;i<N;i++){if(C.ts[i]<w[0]||C.ts[i]>w[1])continue;const dt=C.ts[i]-C.ts[i-1];if(dt<=0||dt>GAP(C.ts[i]))continue;const a=C["w"+n][i-1],b=C["w"+n][i];if(a==null||b==null)continue;const k=dayKey(C.ts[i]);m[k]=(m[k]||0)+(a+b)/2*dt/3.6e6}return m}
 BUILD.energy=function(){
- const p=$("#p-energy");p.innerHTML='<div class="wrap"><div id="e-rg"></div><div id="e-k"></div><div class="card" style="margin-top:14px"><h3>Energy per day <i style="color:var(--w1)">measured here</i><i style="color:var(--w2)">Smart Life cloud</i></h3><div id="e-c"></div><div class="note" id="e-n"></div></div><h2 class="t">Per-day table</h2><div class="scroll" id="e-t"></div></div>';
+ const p=$("#p-energy");p.innerHTML='<div class="wrap"><div id="e-rg"></div><div id="e-k"></div><div class="card" style="margin-top:14px"><h3>Energy per day <i class="note" style="font-style:normal">measured by this program · and the Smart Life cloud counter (colours: see the chips below)</i></h3><div id="e-c"></div><div class="note" id="e-n"></div></div><h2 class="t">Per-day table</h2><div class="scroll" id="e-t"></div></div>';
  BUILD.energy.rg=rangeBar($("#e-rg"),"energy","30d",()=>REFRESH.energy(),"Daily totals inside this period.");
  BUILD.energy.cv=mkChart($("#e-c"),{key:"energy_daily",x:[],cat:true,series:[],h:300,explain:"Each bar is one day. Measured = integrated from this program's own plug readings (only while it was running). Cloud = the Smart Life cloud statistics, which also cover days before this program was installed. Use the legend to compare them one at a time."});REFRESH.energy()};
 REFRESH.energy=function(){
@@ -725,7 +782,7 @@ REFRESH.cloud=function(evOnly){
 /* ───────── EXPLORER ───────── */
 BUILD.explorer=function(){
  const p=$("#p-explorer");if(!N){p.innerHTML='<div class="wrap">'+noHist+'</div>';return}
- p.innerHTML='<div class="wrap"><div id="x-rg"></div><div class="row" style="margin-bottom:12px"><div class="seg" id="x-mode"'+tipA("Choose between one chart per kind of data (Stacked) or a single combined chart (Overlay).")+'><button data-m="stack" class="on"'+tipA("One chart per kind of data, stacked vertically: battery, plug power, voltage/current.")+'>Stacked</button><button data-m="over"'+tipA("A single chart overlaying battery % with plug power and relay switch markers: good for seeing cause and effect.")+'>Overlay</button><button data-m="cmp"'+tipA("Compare two periods: key figures side by side with the difference, and the battery curve of both periods laid over each other by elapsed time.")+'>Compare</button></div><span class="sp"></span><select class="f" id="x-views"'+tipA("Saved views: a bookmark of the Explorer's mode and time range. Pick one to jump back to it.")+'><option value="">Saved views…</option></select><button class="btn sm" id="x-vsave"'+tipA("Save the current Explorer mode and period under a name (kept in this browser only).")+'>Save view</button><button class="btn sm" id="x-vdel"'+tipA("Delete the view selected in the list.")+'>Delete view</button><button class="btn sm" id="x-csv"'+tipA("Download the readings in the shown period as a CSV file (opens in Excel).")+'>CSV</button><button class="btn sm" id="x-png"'+tipA("Save the charts below as one PNG image.")+'>PNG</button></div><div id="x-ch"></div><div class="note">Dashed vertical lines mark relay switches (green = ON, red = OFF). Red-tinted bands = plug unreachable.</div></div>';
+ p.innerHTML='<div class="wrap"><div id="x-rg"></div><div class="row" style="margin-bottom:12px"><div class="seg" id="x-mode"'+tipA("Choose between one chart per kind of data (Stacked) or a single combined chart (Overlay).")+'><button data-m="stack" class="on"'+tipA("One chart per kind of data, stacked vertically: battery, then the charger plug (power, voltage/current) right below it, then the Always-On Socket.")+'>Stacked</button><button data-m="over"'+tipA("A single chart overlaying battery % with plug power and relay switch markers: good for seeing cause and effect.")+'>Overlay</button><button data-m="cmp"'+tipA("Compare two periods: key figures side by side with the difference, and the battery curve of both periods laid over each other by elapsed time.")+'>Compare</button></div><span class="sp"></span><select class="f" id="x-views"'+tipA("Saved views: a bookmark of the Explorer's mode and time range. Pick one to jump back to it.")+'><option value="">Saved views…</option></select><button class="btn sm" id="x-vsave"'+tipA("Save the current Explorer mode and period under a name (kept in this browser only).")+'>Save view</button><button class="btn sm" id="x-vdel"'+tipA("Delete the view selected in the list.")+'>Delete view</button><button class="btn sm" id="x-csv"'+tipA("Download the readings in the shown period as a CSV file (opens in Excel).")+'>CSV</button><button class="btn sm" id="x-png"'+tipA("Save the charts below as one PNG image.")+'>PNG</button></div><div id="x-ch"></div><div class="note">Dashed vertical lines mark the relay switches of the plug in that chart (green = ON, red = OFF); on the battery chart they are the charger switches. Red-tinted bands = that plug unreachable.</div></div>';
  const st={mode:"stack"};BUILD.explorer.st=st;BUILD.explorer.rg=rangeBar($("#x-rg"),"explorer",DR,()=>REFRESH.explorer(),"All charts below cover this period.");
  $("#x-mode").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;st.mode=b.dataset.m;$$("#x-mode button").forEach(x=>x.classList.toggle("on",x===b));REFRESH.explorer()});
  const views=()=>{try{return JSON.parse(store.get("views")||"[]")}catch(e){return[]}};
@@ -766,13 +823,20 @@ function renderCompare(box){const st=BUILD.explorer.st,end=C.ts[N-1],loc=v=>{con
 REFRESH.explorer=function(){
  if(!N)return;if(BUILD.explorer.st.mode==="cmp"){renderCompare($("#x-ch"));return}const st=BUILD.explorer.st,w=BUILD.explorer.rg.window(),[lo,hi]=idxRange(w),box=$("#x-ch");box.innerHTML="";if(hi<lo){box.innerHTML='<div class="empty">No samples in this period.</div>';return}
  const nm=names(),x=C.ts.slice(lo,hi+1),sl=k=>C[k].slice(lo,hi+1);
- const bands=[],marks=[];[1,2].forEach(n=>{if(!C["o"+n])return;let s=-1;for(let i=lo;i<=hi+1;i++){const on=i<=hi&&C["o"+n][i]===1;if(on&&s<0)s=i;if(!on&&s>=0){bands.push([C.ts[s],C.ts[Math.min(i,hi)]]);s=-1}}
-  const r=C["r"+n];if(r)for(let i=lo+1;i<=hi;i++)if(r[i]!==null&&r[i-1]!==null&&r[i]!==r[i-1])marks.push({t:C.ts[i],color:r[i]?"--on":"--off"})});
+ const bands=[],marks=[],BN={1:[],2:[]},MN={1:[],2:[]};[1,2].forEach(n=>{if(!C["o"+n])return;let s=-1;for(let i=lo;i<=hi+1;i++){const on=i<=hi&&C["o"+n][i]===1;if(on&&s<0)s=i;if(!on&&s>=0){const b=[C.ts[s],C.ts[Math.min(i,hi)]];bands.push(b);BN[n].push(b);s=-1}}
+  const r=C["r"+n];if(r)for(let i=lo+1;i<=hi;i++)if(r[i]!==null&&r[i-1]!==null&&r[i]!==r[i-1]){const m={t:C.ts[i],color:r[i]?"--on":"--off"};marks.push(m);MN[n].push(m)}});
  const bs={y:sl("b"),color:"--b",unit:"%",label:"Battery",dec:0,step:true};
  const ws=[];[1,2].forEach(n=>{if(metered(n))ws.push({y:sl("w"+n),color:n===1?"--w1":"--w2",unit:"W",label:nm[n-1]+" power"})});
  const card=(t,o)=>{const c=document.createElement("div");c.className="card";c.style.marginBottom="12px";c.innerHTML="<h3>"+t+"</h3>";box.appendChild(c);mkChart(c,Object.assign({x,gap:GAPMAX,bands,marks,group:"explorer"},o))};
  if(st.mode==="over")card("Battery % with plug power and relay switches",{key:"x_over",explain:"Battery percentage (left axis) over plug power in watts (right axis) with relay switches marked as vertical dashed lines (green ON, red OFF). Look for a power change right after a switch, or a battery rise after the charger plug turns ON.",h:420,ymin:0,series:[Object.assign({},bs,{axis:0}),...ws.map(s=>Object.assign({},s,{axis:1}))]});
- else{card("Battery %",{key:"x_batt",explain:"Battery percentage. All charts on this page share one zoom: zoom or pan here and the others follow.",h:240,ymin:0,ymax:100,series:[bs]});if(ws.length)card("Plug power (W)",{key:"x_pw",h:220,series:ws});if(metered(1))card(esc(nm[0])+" — voltage (V) and current (mA)",{key:"x_vi",h:200,series:[{y:sl("v1"),color:"--v",unit:"V",label:"Voltage",tip:"Mains voltage at plug 1."},{y:sl("i1"),color:"--i",unit:"mA",label:"Current",axis:1,dec:0,tip:"Current through plug 1."}]})}};
+ else{/* v2.4 order: battery, then the CHARGER plug right under it (cause and effect), then the other plug(s) */
+  const cp=+(BOOT.config["SMART_CHARGING_AUTOMATION.target_plug"]||1),order=[cp,3-cp].filter(n=>hasPlug(n));
+  card("Battery %",{key:"x_batt",explain:"Battery percentage. The dashed lines are the switches of the CHARGER plug (green ON, red OFF). All charts on this page share one zoom: zoom or pan here and the others follow.",h:240,ymin:0,ymax:100,series:[bs],marks:MN[cp],bands:BN[cp]});
+  order.forEach(n=>{const role=n===cp?"charger":"always-on";
+   const own={marks:MN[n],bands:BN[n]};
+   if(metered(n))card(esc(nm[n-1])+" — power (W)",{...own,key:"x_pw"+n,h:200,explain:"Power delivered by the "+role+" plug. Dashed lines = relay switches; red bands = plug unreachable.",series:[{y:sl("w"+n),color:n===1?"--w1":"--w2",unit:"W",label:nm[n-1]+" power",tip:"Power measured by this plug."}]});
+   else card(esc(nm[n-1])+" — relay",{...own,key:"x_r"+n,h:120,series:[{y:sl("r"+n),color:n===1?"--w1":"--w2",unit:"",label:nm[n-1]+" ON",step:true,dec:0,tip:"1 = relay ON, 0 = OFF."}],ymin:0,ymax:1});
+   if(metered(n))card(esc(nm[n-1])+" — voltage (V) and current (mA)",{...own,key:"x_vi"+n,h:180,series:[{y:sl("v"+n),color:"--v",unit:"V",label:"Voltage",tip:"Mains voltage at this plug."},{y:sl("i"+n),color:"--i",unit:"mA",label:"Current",axis:1,dec:0,tip:"Current through this plug."}]})})}};
 
 /* ───────── SETTINGS ───────── */
 const GROUPS=[["charging","Smart charging","Automatic charger control from the battery level."],["plugs","Plugs & manual control","Names, polling, always-on behaviour and manual holds."],["monitoring","Monitoring","How often data is collected and logged."],["network","Network","How the service waits for Wi-Fi before talking to plugs."],["dashboard","Dashboard","Live updates, appearance and electricity tariff."],["taskbar","Taskbar icon","Notifications, tooltip content, font and colours (this PC user only)."],["archive","Archive","Long-term storage housekeeping."]];
@@ -840,9 +904,19 @@ function validate(s,v){v=String(v).trim();
  case"color":return/^#?[0-9a-f]{6}$/i.test(v)?"":"use a colour like #22C55E";
  case"intlist":{const p=v.split(",").map(x=>x.trim()).filter(Boolean);for(const x of p){if(!/^\d+$/.test(x)||+x<s.min||+x>s.max)return"each value "+s.min+" – "+s.max}return p.length>s.maxcount?"at most "+s.maxcount+" values":""}
  case"enum":return s.opts.includes(v)?"":"choose one of the options";default:return""}}
-BUILD.alerts=function(){$("#p-alerts").innerHTML='<div class="card"><h3>Alert history <i id="al-n"></i></h3><div id="al-list"></div><p class="note">Alerts are also shown as Windows notifications (Settings → Taskbar applet). This list keeps the latest 100.</p></div>';REFRESH.alerts()};
-REFRESH.alerts=function(){const A=(live&&live.alerts)||[];$("#al-n").textContent=A.length?"· "+A.length:"";
- setHTML($("#al-list"),A.length?'<table><thead><tr><th>Time</th><th>Level</th><th>Alert</th></tr></thead><tbody>'+A.map(a=>'<tr><td style="white-space:nowrap">'+esc(fmt(a.ts))+'</td><td>'+(a.sev==="crit"?"🔴 critical":a.sev==="info"?"ℹ info":"🟠 warning")+'</td><td><b>'+esc(a.title)+'</b><br><span class="note">'+esc(a.msg).replace(/\n/g,"<br>")+'</span></td></tr>').join("")+'</tbody></table>':'<p class="note">'+(live?"No alerts recorded. That is good news.":"Waiting for live data…")+'</p>')};
+BUILD.alerts=function(){$("#p-alerts").innerHTML='<div class="wrap"><div class="card"><h3>Alert history <i id="al-n"></i></h3>'+
+ '<div class="row" style="margin-bottom:10px"><div class="seg" id="al-lv"'+tipA("Show only alerts of this level.")+'><button data-l="all" class="on">All</button><button data-l="crit"'+tipA("Critical: needs action now (for example battery critically low).")+'>Critical</button><button data-l="warn"'+tipA("Warnings: something did not work as intended and was handled or retried.")+'>Warnings</button><button data-l="info"'+tipA("Information: things worth knowing, no action needed.")+'>Info</button></div>'+
+ '<input class="f" id="al-q" placeholder="Search alerts…" aria-label="Search alerts"'+tipA("Filter by any word in the title or text, for example a code like BT-C204.")+'><label class="note"'+tipA("Identical alerts that repeat (same title and text pattern) are shown once with a count and the time of the latest one.")+'><input type="checkbox" id="al-grp" checked> group repeats</label></div><div id="al-list"></div><p class="note">Alerts are also shown as Windows notifications (Settings → Taskbar icon). This list keeps the latest 100.</p></div></div>';
+ const st={lv:"all",q:"",grp:true};BUILD.alerts.st=st;
+ $("#al-lv").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;st.lv=b.dataset.l;$$("#al-lv button").forEach(x=>x.classList.toggle("on",x===b));REFRESH.alerts()});
+ $("#al-q").addEventListener("input",e=>{st.q=e.target.value.trim().toLowerCase();REFRESH.alerts()});$("#al-grp").onchange=e=>{st.grp=e.target.checked;REFRESH.alerts()};REFRESH.alerts()};
+REFRESH.alerts=function(){const st=BUILD.alerts.st||{lv:"all",q:"",grp:true};let A=(live&&live.alerts)||[];const total=A.length;
+ A=A.filter(a=>(st.lv==="all"||a.sev===st.lv||(st.lv==="warn"&&!["crit","info"].includes(a.sev)))&&(!st.q||(a.title+" "+a.msg).toLowerCase().includes(st.q)));
+ let rows=A.map(a=>({a,n:1,first:a.ts}));
+ if(st.grp){const m=new Map();rows=[];for(const a of A){const k=a.sev+"|"+a.title+"|"+a.msg.replace(/\d[\d.,]*/g,"#");const r=m.get(k);if(r){r.n++;r.first=Math.min(r.first,a.ts)}else{const x={a,n:1,first:a.ts};m.set(k,x);rows.push(x)}}}
+ $("#al-n").textContent=total?"· "+A.length+(A.length!==total?" of "+total:"")+(st.grp&&rows.length<A.length?" ("+rows.length+" distinct)":""):"";
+ const lvl=v=>v==="crit"?'<span class="badge off">critical</span>':v==="info"?'<span class="badge">info</span>':'<span class="badge hold">warning</span>';
+ setHTML($("#al-list"),rows.length?'<table><thead><tr><th>Time</th><th>Level</th><th>Alert</th></tr></thead><tbody>'+rows.map(r=>'<tr><td style="white-space:nowrap">'+esc(fmt(r.a.ts))+(r.n>1?'<br><span class="note">first '+esc(fmt(r.first).slice(0,16))+'</span>':'')+'</td><td>'+lvl(r.a.sev)+(r.n>1?' <span class="badge acc">×'+r.n+'</span>':'')+'</td><td><b>'+esc(r.a.title)+'</b><br><span class="note">'+esc(r.a.msg).replace(/\n/g,"<br>")+'</span></td></tr>').join("")+'</tbody></table>':'<p class="note">'+(!live?"Waiting for live data…":total?"No alert matches this filter.":"No alerts recorded. That is good news.")+'</p>')};
 BUILD.settings=function(){
  const p=$("#p-settings");p.innerHTML='<div class="wrap"><div class="setwrap"><div class="snav" id="snav"></div><div id="sbody"></div></div><div class="note" style="margin-top:18px">Settings that identify your plugs (IP address, device ID, local key) and file locations are deliberately not editable here: change them in <code>config.ini</code> or with the menu script. See <code>paths</code> in the README for folder options.</div><h2 class="t">Service control</h2><div class="card"><div class="row"><b'+tipA("Restarting the monitoring service re-reads everything and re-applies manual holds. Your settings, history and holds are kept.")+'>Restart the monitoring service</b><span class="note">A web page cannot restart a Windows service. Right-click the taskbar battery icon → <b>Restart monitoring service</b>, or run <code>battery_telemetry restart</code>.</span></div></div></div>';
  $("#snav").innerHTML=GROUPS.map(g=>'<button data-g="'+g[0]+'"'+tipA(g[2])+'>'+g[1]+'</button>').join("");
@@ -887,7 +961,7 @@ function sendSettings(sets,label){
  applying={id,sets,label:label||"Settings",t:Date.now(),url};
  const a=document.createElement("a");a.href=url;a.style.display="none";document.body.appendChild(a);a.click();a.remove();
  toast("Sending "+(label||"settings")+"…\nIf Windows asks to open “Battery Telemetry”, choose Open (tick “always allow”).","",12000);
- let n=0;const poll=setInterval(async()=>{n++;await pull();if(!applying||n>12)clearInterval(poll)},2000)}
+ let n=0;const poll=setInterval(async()=>{n++;await pull(true);if(!applying||n>12)clearInterval(poll)},2000)}
 function checkApplyResult(){
  if(!applying)return;const a=applying;
  if(live&&live.apply&&live.apply.id===a.id){applying=null;if(live.apply.ok){toast("✔ "+a.label+" applied.","ok");pend={};if(built.settings&&tab==="settings"){renderSettings();bar()}}else toast("✘ Not applied:\n"+(live.apply.errors||[]).join("\n"),"bad",12000);return}
@@ -918,10 +992,10 @@ $("#helpc").innerHTML='<h3 style="font-size:16px">Quick guide</h3><p class="note
  '<h2 class="t">Colours and marks</h2><p class="note">Green dashed line = plug switched ON · red dashed line = switched OFF · reddish band = plug unreachable · ▲ amber badge “HELD” = manual plug control is active (automatic rules ignore that plug).</p><div class="row"><button class="btn pri sm" id="helpclose" data-tip="Close the guide.">Close</button></div>';
 const helpOpen=v=>$("#help").classList.toggle("on",v===undefined?!$("#help").classList.contains("on"):v);
 $("#helpbtn").onclick=()=>helpOpen();$("#helpclose").onclick=()=>helpOpen(false);$("#help").addEventListener("click",e=>{if(e.target.id==="help")helpOpen(false)});
-function wheelLabel(){$("#wheelbtn").textContent="Wheel: "+(wheelZoom?"zoom":"scroll page")}
-$("#wheelbtn").onclick=()=>{wheelZoom=!wheelZoom;store.set("wheelzoom",wheelZoom?"1":"0");wheelLabel()};wheelLabel();
+$("#wheelsel").value=wheelZoom?wheelSpeed:"page";
+$("#wheelsel").onchange=()=>{const v=$("#wheelsel").value;wheelZoom=v!=="page";if(wheelZoom){wheelSpeed=v;store.set("wspeed",v)}store.set("wheelzoom",wheelZoom?"1":"0")};
 document.addEventListener("keydown",e=>{const tg=e.target.tagName;if(/INPUT|SELECT|TEXTAREA/.test(tg)||e.ctrlKey||e.metaKey||e.altKey)return;const k=e.key;
- if(k==="Escape")helpOpen(false);else if(k==="?"||(k==="h"&&tg!=="CANVAS"))helpOpen();else if(/^[1-8]$/.test(k))setTab(TABS[+k-1][0]);else if(k==="r"||k==="R")pull();else if(k==="t"||k==="T")$("#themebtn").click();else if(k==="w"||k==="W")$("#wheelbtn").click()});
+ if(k==="Escape")helpOpen(false);else if(k==="?"||(k==="h"&&tg!=="CANVAS"))helpOpen();else if(/^[1-8]$/.test(k))setTab(TABS[+k-1][0]);else if(k==="r"||k==="R")pull();else if(k==="t"||k==="T")$("#themebtn").click();else if(k==="w"||k==="W"){const sl=$("#wheelsel"),o=["normal","fine","fast","page"];sl.value=o[(o.indexOf(sl.value)+1)%4];sl.onchange();toast(sl.options[sl.selectedIndex].text,"",1500)}});
 
 /* ───────── start ───────── */
 applyTheme();
