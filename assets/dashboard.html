@@ -63,6 +63,15 @@ h2.t:first-child{margin-top:0}
 .badge.on{background:rgba(22,163,74,.13);color:var(--on);border-color:transparent}.badge.off{background:rgba(220,38,38,.12);color:var(--off);border-color:transparent}
 .badge.hold{background:rgba(217,119,6,.15);color:var(--warn);border-color:transparent}
 .badge.acc{background:var(--acc2);color:var(--acc);border-color:transparent}
+.health{display:flex;flex-wrap:wrap;gap:10px;padding:12px 14px;margin-bottom:16px}
+.hc{display:flex;align-items:flex-start;gap:9px;flex:1 1 190px;min-width:180px;padding:9px 11px;border-radius:10px;background:var(--card2);border:1px solid var(--line)}
+.hc i{flex:none;width:10px;height:10px;border-radius:50%;margin-top:5px;background:var(--mut)}
+.hc.ok i{background:var(--on)}.hc.warn i{background:var(--warn)}.hc.bad i{background:var(--off)}.hc.info i{background:var(--acc)}
+.hc.bad{border-color:rgba(220,38,38,.45)}.hc.warn{border-color:rgba(217,119,6,.4)}
+.hc b{display:block;font-size:12.5px;font-weight:650}.hc span{display:block;font-size:12px;color:var(--mut);margin-top:1px}
+.xpw{position:relative;display:inline-block}.xpm{display:none;position:absolute;z-index:40;top:100%;left:0;margin-top:4px;padding:6px;gap:4px;flex-wrap:wrap;width:230px;background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow)}
+.xpw.open .xpm{display:flex}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden;background:var(--card2)}
 .seg button{border:0;background:none;padding:5px 12px;cursor:pointer;font-weight:550;color:var(--mut);border-right:1px solid var(--line)}
 .seg button:last-child{border-right:0}.seg button:hover{color:var(--fg)}
@@ -285,6 +294,14 @@ function mkChart(parent,o){
  btn("TSV","Copy the visible values as tab-separated text - paste straight into Excel or Google Sheets.",()=>{const t=rows().map(r=>r.join("\t")).join("\n");navigator.clipboard.writeText(t).then(()=>toast("Copied "+(rows().length-1)+" rows ✓","ok",2500),()=>download(cv._key+".tsv",t,"text/tab-separated-values"))});
  btn("JSON","Download the visible values as a JSON file (for scripts and other tools).",()=>{const R=rows();download(cv._key+".json",JSON.stringify({title:title(),columns:R[0],rows:R.slice(1)},null,1),"application/json")});
  btn("Print","Open a print-friendly page with this chart; choose “Save as PDF” in the print dialog to get a PDF.",()=>{const u=cv.toDataURL("image/png"),win=window.open("","_blank");if(!win){toast("The browser blocked the print window.","bad");return}win.document.write("<title>"+esc(title())+"</title><h3 style='font-family:Segoe UI,Arial'>"+esc(title())+"</h3><img style='max-width:100%' src='"+u+"'><script>onload=()=>print()<\/script>");win.document.close()});
+ {/* v2.4: the eight export buttons live in one "Export ▾" popover (less clutter; same buttons, same tooltips) */
+  const XP=["PNG","PNG 2×","Copy","SVG","CSV","TSV","JSON","Print"],xw=document.createElement("span"),xb=document.createElement("button"),xm=document.createElement("div");
+  xw.className="xpw";xb.type="button";xb.className="tb xpb";xb.textContent="Export ▾";xb.setAttribute("data-tip","Save, copy or print this chart (picture, data table, PDF). The exports always use the period you are looking at.");
+  xb.setAttribute("aria-haspopup","true");xb.setAttribute("aria-expanded","false");xm.className="xpm";xm.setAttribute("role","menu");
+  [...T.querySelectorAll(".tb")].filter(b=>XP.includes(b.textContent)).forEach(b=>{b.setAttribute("role","menuitem");xm.appendChild(b);b.addEventListener("click",()=>{xw.classList.remove("open");xb.setAttribute("aria-expanded","false")})});
+  xb.onclick=e=>{e.stopPropagation();const o=!xw.classList.contains("open");$$(".xpw.open").forEach(z=>z.classList.remove("open"));xw.classList.toggle("open",o);xb.setAttribute("aria-expanded",String(o));if(o&&e.detail===0){const f=xm.querySelector("button");f&&f.focus()}};
+  xm.addEventListener("keydown",e=>{if(e.key==="Escape"){xw.classList.remove("open");xb.setAttribute("aria-expanded","false");xb.focus();e.stopPropagation()}});
+  xw.append(xb,xm);T.appendChild(xw)}
  btn("?","Open or close the explanation of this chart.",()=>{const d=w.querySelector("details");d.open=!d.open});
  w.querySelector(".exb").textContent=(cv._explain?cv._explain+"\n\n":"")+STD_HELP;
  const cw=w.querySelector(".cwrap");
@@ -479,7 +496,8 @@ function pull(){if(pulling)return pulling;pulling=(async()=>{try{
 function mergeNow(L,N){if(!L||!N||N.nonce!==L.nonce||!(N.ts>=L.ts))return;L.ts=N.ts;
  if(N.battery&&L.battery)Object.assign(L.battery,N.battery);else if(N.battery)L.battery=N.battery;
  if(N.apply)L.apply=N.apply;if("config_error" in N)L.config_error=N.config_error;if(N.keep_on_paused_until!=null)L.keep_on_paused_until=N.keep_on_paused_until;
- (N.plugs||[]).forEach(q=>{const p=(L.plugs||[]).find(x=>x.index===q.index);if(p)Object.assign(p,{online:q.online,checked:q.checked,relay:q.relay,power_w:q.power_w,hold:q.hold})})}
+ (N.plugs||[]).forEach(q=>{const p=(L.plugs||[]).find(x=>x.index===q.index);if(p){Object.assign(p,{online:q.online,checked:q.checked,relay:q.relay,power_w:q.power_w,hold:q.hold});if(q.always_on){if(p.always_on&&typeof p.always_on==="object")p.always_on.state=q.always_on;else p.always_on={state:q.always_on}}}});
+ if(N.disk_ok!=null){L.health=L.health||{};L.health.disk_ok=N.disk_ok}}
 function cfgErr(){const e=$("#cfgerr"),m=live&&live.config_error;if(!e)return;if(m){e.style.display="block";e.textContent="⚠ config.ini has an error and was NOT applied — the previous settings are still active.\n"+m+"\nFix the file (Tools ▾ → Edit config.ini); the previous version is kept as config.ini.bak."}else e.style.display="none"}
 function onLive(){pillUpdate();cfgErr();if(tab==="overview"&&built.overview)REFRESH.overview();if(tab==="settings"&&built.settings)REFRESH.settings();if(tab==="alerts"&&built.alerts)REFRESH.alerts();if(built.battery&&tab==="battery")batteryNow();checkApplyResult();requestAnimationFrame(revalidateTip)}
 /* NOTE: the Battery/Plugs/Energy/Cloud/Explorer tabs show recorded history, which does not change on a live tick; only the "Battery health (now)" card does. Rebuilding their charts every few seconds used to reset zoom, pins and hover. */
@@ -492,6 +510,7 @@ function pillUpdate(){const p=$("#livepill"),t=$("#livetxt");p.className="pill";
 let timer=0;
 function schedule(){clearInterval(timer);if(liveOn())timer=setInterval(()=>{if(!document.hidden)pull()},liveEvery()*1000);pillUpdate()}
 setInterval(pillUpdate,1000);
+document.addEventListener("click",e=>{if(!e.target.closest(".xpw"))$$(".xpw.open").forEach(z=>z.classList.remove("open"))});
 function actionLink(a){if(!live||!live.nonce){toast("The monitoring service is not running (no live data).","bad",6000);return false}const el=document.createElement("a");el.href="batterytelemetry://action?n="+encodeURIComponent(live.nonce)+"&a="+a;el.style.display="none";document.body.appendChild(el);el.click();el.remove();return true}
 $("#pollbtn").onclick=async()=>{if(!actionLink("poll"))return;const b=$("#pollbtn"),t0=live&&live.ts;b.disabled=true;b.textContent="Polling…";toast("Asked the service to poll now. If Windows asks to open “Battery Telemetry”, choose Open.","",4000);
  for(let i=0;i<8;i++){await new Promise(r=>setTimeout(r,1000));await pull();if(live&&live.ts>t0)break}b.disabled=false;b.textContent="Poll now"};
@@ -508,7 +527,7 @@ const BUILD={},REFRESH={};
 const DR=BOOT.config["VISUALIZER.default_range"]||"24h";
 BUILD.overview=function(){
  const p=$("#p-overview");
- p.innerHTML='<div class="wrap"><div class="card"><div class="hero"><div class="gauge"'+tipA("Battery charge level. The ring turns amber below the low-battery threshold and green while charging. Source: the Windows battery driver, refreshed every polling cycle.")+'><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" fill="none" stroke="var(--line)" stroke-width="10"/><circle id="ring" cx="60" cy="60" r="52" fill="none" stroke="var(--acc)" stroke-width="10" stroke-linecap="round" stroke-dasharray="326.7" stroke-dashoffset="326.7" style="transition:stroke-dashoffset .6s,stroke .3s"/></svg><div class="c"><b id="o-pct">–</b><span id="o-state">waiting…</span></div></div>'+
+ p.innerHTML='<div class="wrap"><div class="card health" id="o-health" role="status" aria-live="polite"></div><div class="card"><div class="hero"><div class="gauge"'+tipA("Battery charge level. The ring turns amber below the low-battery threshold and green while charging. Source: the Windows battery driver, refreshed every polling cycle.")+'><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" fill="none" stroke="var(--line)" stroke-width="10"/><circle id="ring" cx="60" cy="60" r="52" fill="none" stroke="var(--acc)" stroke-width="10" stroke-linecap="round" stroke-dasharray="326.7" stroke-dashoffset="326.7" style="transition:stroke-dashoffset .6s,stroke .3s"/></svg><div class="c"><b id="o-pct">–</b><span id="o-state">waiting…</span></div></div>'+
  '<div style="flex:1;min-width:260px"><div class="grid g4" id="o-tiles"></div></div></div></div>'+
  '<h2 class="t">Smart plugs</h2><div class="grid g2" id="o-plugs"></div>'+
  '<h2 class="t">Live graphs</h2><div class="grid g2"><div class="card"><h3>Battery level &amp; charge rate <i style="color:var(--b)">Battery %</i><i style="color:var(--i)">Rate mAh/h</i></h3><div id="o-ch1"></div></div><div class="card"><h3>Plug power <i style="color:var(--w1)" id="o-l1"></i><i style="color:var(--w2)" id="o-l2"></i></h3><div id="o-ch2"></div></div></div>'+
@@ -529,7 +548,38 @@ BUILD.overview=function(){
  [1,2].forEach(n=>$("#hs"+n).addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;sendSettings([["CONTROL.plug"+n+"_hold",b.dataset.h]],"Plug "+n+" → "+b.textContent)}));
  const c1=mkChart($("#o-ch1"),{key:"live_batt",group:"live",live:true,x:[],series:[],h:250,tip:"Live battery graph: hover for values, click to pin, wheel to zoom, drag to pan.",explain:"Blue = battery percentage (left axis, stepped because it changes in whole percent). Pink = charge(+) / discharge(−) rate in mAh per hour (right axis); above zero the battery is charging, below zero it is draining. The window picker above chooses how much recent history is shown; zooming or panning by hand overrides it."}),c2=mkChart($("#o-ch2"),{key:"live_plug",group:"live",live:true,x:[],series:[],h:250,tip:"Live plug power graph.",explain:"Watts measured by each smart plug. Both live graphs share the same time window and zoom: zoom one and the other follows, so you can line up a power change with a battery change."});
  BUILD.overview.c=[c1,c2];REFRESH.overview()};
+/* v2.4 SYSTEM HEALTH: one line per subsystem answers "is anything wrong?" at a glance (colour + words, never colour alone). */
+function aoState(pl){const a=pl&&pl.always_on;return !a?null:typeof a==="string"?a:a.state||null}
+const AO={on:["ok","Always-On Socket protected","It is ON and the service switches it back ON within seconds if anything turns it off."],
+ restoring:["warn","Restoring the Always-On Socket","It was found OFF and is being switched back ON now."],
+ unreachable:["bad","Always-On Socket unreachable","The plug does not answer (power cut, Wi-Fi). The service keeps retrying: after 15 s, 30 s, then every poll interval, and switches it back ON as soon as it answers."],
+ held:["info","Always-On Socket under manual control","You chose Hold ON/OFF for it: automatic protection is paused until you set it back to Automatic."],
+ paused:["warn","Always-On protection paused","A keep-on pause is active (never longer than 24 h); it resumes by itself."],
+ disabled:["warn","Always-On protection disabled","keep_on = false is set for this plug in config.ini, so nothing switches it back ON."],
+ unknown:["","Always-On Socket: checking…","The service has not polled the plug yet (just started, or waiting for the network)."]};
+function healthHTML(){const H=[];const hc=(c,t,s,tip)=>H.push('<div class="hc '+c+'"'+tipA(tip)+'><i aria-hidden="true"></i><div><b>'+esc(t)+'</b><span>'+esc(s)+'</span></div></div>');
+ if(!live){hc("bad","Service: no live data",liveErr?"live.js is unreadable":"is the service running?","The dashboard reads live.js, which the monitoring service rewrites every polling cycle. No file means the service is not running or is using another log folder.");return H.join("")}
+ const age=Math.max(0,Date.now()/1e3-live.ts),lim=Math.max(30,(live.poll_secs||30)*3+10);
+ hc(age>lim?"bad":"ok",age>lim?"Service not updating":"Service running",(live.version?"v"+live.version+" · ":"")+"updated "+ago(age)+" ago",age>lim?"No fresh data for "+ago(age)+". The service may have stopped, or the log drive is not answering (see the log-drive item).":"The monitoring service is alive and publishing data.");
+ const hl=live.health||{};
+ hc(live.net_open===false?"warn":hl.net_degraded?"warn":"ok",live.net_open===false?"Waiting for the network":hl.net_degraded?"Network not confirmed":"Network ready",live.net_open===false?"plug commands start when the LAN is up":hl.net_degraded?"running anyway (degraded)":"plugs reachable on the LAN","Plug communication starts only when the laptop is on the plugs' network (internet not needed). After boot or wake this can take a few seconds.");
+ const ch=live.charge||{},b=live.battery||{},cp=(live.plugs||[]).find(x=>x.charger);
+ if(!ch.enabled)hc("warn","Smart charging off","telemetry only","[SMART_CHARGING_AUTOMATION] enabled = false: nothing switches the charger plug automatically.");
+ else if(cp&&cp.hold&&cp.hold!=="auto")hc("info","Charger held "+cp.hold.toUpperCase(),"automatic charging paused","You put the charger plug under manual control. Smart charging resumes when you choose Automatic.");
+ else{const on=ch.effective_on!=null?ch.effective_on:ch.on_below,mg=ch.margin?" (+"+ch.margin+" gauge margin)":"";
+  if(!b.valid)hc("warn","Smart charging waiting","battery not reported","Windows does not report the battery right now, so no charging decision is made.");
+  else if(b.charging)hc("ok","Charging","switches OFF at "+ch.off_above+"\u00a0%","The charger plug is ON; it is switched OFF when the battery reaches "+ch.off_above+" %.");
+  else if(b.ac)hc("ok","On AC, not charging","charger stays as it is","The laptop is on mains power but the battery is not charging (full, or held by Windows).");
+  else hc(b.pct<=on?"warn":"ok","On battery","charger switches ON at ≤ "+on+"\u00a0%"+mg,"Smart charging switches the charger plug ON at "+on+" % (configured "+ch.on_below+" %"+(ch.margin?", plus a safety margin because the battery gauge dropped unrealistically fast earlier":"")+") and forces it ON at the emergency level "+ch.emergency+" %.")}
+ (live.plugs||[]).filter(x=>x.keep_on||aoState(x)&&aoState(x)!=="disabled"&&!x.charger).forEach(pl=>{const st=aoState(pl)||"unknown",d=AO[st]||AO.unknown,a=typeof pl.always_on==="object"?pl.always_on:{};
+  let sub=/always.?on/i.test(pl.name)?"":pl.name+" · ";if(st==="on")sub+="re-checked every "+pl.poll_secs+" s";if(st==="unreachable"&&a.offline_s!=null)sub+="offline "+ago(a.offline_s)+", retrying";else if(st==="on"&&a.restores_30min)sub+=" · restored "+a.restores_30min+"× in 30 min";else if(st==="paused"&&live.keep_on_paused_until)sub+="until "+fmt(live.keep_on_paused_until);
+  if(a.switch_fails)sub+=(sub?" · ":"")+a.switch_fails+" failed attempt(s)";sub=sub.replace(/^ · /,"")||pl.name;
+  hc(st==="unreachable"&&(a.offline_s||0)<600?"warn":d[0],d[1],sub,d[2])});
+ if(hl.disk_ok===false)hc("bad","Log drive not responding","records are not being written","A write to the log folder has not finished for minutes (failing or disconnected drive). Charging and the Always-On Socket keep working; data recording resumes when the drive answers (BT-S406).");
+ else hc("ok","Data recording OK",hl.disk_dropped?hl.disk_dropped+" write(s) skipped earlier":"log drive answering","Battery and plug records, status files and logs are being written normally.");
+ return H.join("")}
 REFRESH.overview=function(){
+ setHTML($("#o-health"),healthHTML());
  const b=live&&live.battery;const ring=$("#ring");
  if(!live||!b||!b.valid){$("#o-state").textContent=live?"battery not reported":(liveErr?"no live data":"waiting…");setNum($("#o-pct"),null,x=>x);
   if(!live){liveEmptyNote();return}}
@@ -552,7 +602,7 @@ REFRESH.overview=function(){
   setHTML($("#pb"+n),st);
   setNum($("#pw"+n),pl.power_w,x=>dec(x,1)+" W");setNum($("#pv"+n),pl.voltage_v,x=>dec(x,0)+" V");setNum($("#pi"+n),pl.current_ma,x=>th(x)+" mA");
   $$("#hs"+n+" button").forEach(bn=>bn.classList.toggle("on",bn.dataset.h===(pl.hold||"auto")));
-  if(pl.charger)tags.push("smart-charging charger");if(pl.keep_on)tags.push("always-on");tags.push("checked every "+pl.poll_secs+" s");
+  if(pl.charger)tags.push("smart-charging charger");if(pl.keep_on){const s=aoState(pl);tags.push("always-on"+(s&&AO[s]?": "+({on:"protected",restoring:"restoring now",unreachable:"unreachable, retrying",held:"manual",paused:"paused",disabled:"disabled",unknown:"checking"})[s]:""))}tags.push("checked every "+pl.poll_secs+" s");
   $("#pt"+n).textContent=tags.join(" · ")+(pl.hold&&pl.hold!=="auto"?" · automatic rules are ignoring this plug":"")});
  const rg=live&&live.ring||[],x=rg.map(r=>r[0]);const cs=BUILD.overview.c;
  if(cs){cs[0]._o={x,gap:Math.max(120,(live?live.poll_secs:30)*4),h:250,series:[{y:rg.map(r=>r[1]),color:"--b",unit:"%",label:"Battery",dec:0,step:true,tip:"Battery charge level in percent."},{y:rg.map(r=>r[7]),color:"--i",unit:"mAh/h",label:"Rate",dec:0,axis:1,sign:true,tip:"Charge (+) or discharge (−) current in mAh per hour = battery power ÷ voltage."}],ymin:0,ymax:100};

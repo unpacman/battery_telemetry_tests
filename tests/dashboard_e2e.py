@@ -101,7 +101,7 @@ try:
 
     errors = []
     with sync_playwright() as pw:
-        br = pw.chromium.launch(); ctx = br.new_context(viewport={"width": 1280, "height": 900}); page = ctx.new_page()
+        br = pw.chromium.launch(**({"executable_path": os.environ["BT_CHROME"], "args": ["--no-sandbox"]} if os.environ.get("BT_CHROME") else {})); ctx = br.new_context(viewport={"width": 1280, "height": 900}); page = ctx.new_page()
         page.on("pageerror", lambda e: errors.append(str(e))); page.on("console", lambda msg: msg.type == "error" and errors.append(msg.text))
         page.add_init_script("window.__links=[];const _c=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){if(this.href.startsWith('batterytelemetry:')){window.__links.push(this.href);return}return _c.call(this)};")
         page.goto("file://" + out); page.wait_for_timeout(3500)
@@ -175,8 +175,15 @@ try:
         names = page.evaluate("[...document.querySelectorAll('#x-ch .tb')].map(b=>b.textContent)")
         for n in ["PNG", "PNG 2×", "Copy", "SVG", "CSV", "TSV", "JSON", "Print"]:
             check("export button present: " + n, n in names, str(names))
+        nb = page.evaluate("[...document.querySelectorAll('#x-ch .tools > .tb')].map(b=>b.textContent)")
+        check("exports are grouped behind one Export button (v2.4)", not any(x in nb for x in ("PNG", "CSV", "SVG", "JSON")) and page.is_visible("#x-ch .xpb"), str(nb))
+        check("export menu is closed until asked", not page.is_visible("#x-ch .tb:text-is('SVG')"))
+        page.click("#x-ch .xpb"); page.wait_for_timeout(150)
+        check("Export opens the menu (aria-expanded)", page.get_attribute("#x-ch .xpb", "aria-expanded") == "true" and page.is_visible("#x-ch .tb:text-is('SVG')"))
         with page.expect_download() as dl: page.click("#x-ch .tb:text-is('SVG')")
         sv = open(dl.value.path(), encoding="utf-8").read(); check("SVG export is a valid svg with paths", sv.startswith("<svg") and "<path" in sv and sv.rstrip().endswith("</svg>"))
+        check("menu closes after an export", not page.is_visible("#x-ch .tb:text-is('JSON')"))
+        page.click("#x-ch .xpb"); page.wait_for_timeout(150)
         with page.expect_download() as dl: page.click("#x-ch .tb:text-is('JSON')")
         import json as _j; jj = _j.load(open(dl.value.path(), encoding="utf-8")); check("JSON export has columns and rows", len(jj["columns"]) >= 2 and len(jj["rows"]) > 0)
         page.keyboard.press("7"); page.wait_for_timeout(300); check("key 7 opens Alerts", page.evaluate("document.querySelector('#p-alerts').classList.contains('on')"))
@@ -199,6 +206,15 @@ try:
         # live graphs: window picker
         page.evaluate("__bt.setTab('overview')"); page.wait_for_timeout(400)
         page.select_option("#o-ch1 select.fw", "300"); page.wait_for_timeout(300); check("live window picker works", page.evaluate("document.querySelector('#o-ch1 canvas')._s.follow") == 300)
+        # ---- v2.4 system-health strip: one item per subsystem, every item explained (tooltip), never colour alone
+        hs = page.inner_text("#o-health")
+        check("health strip lists service, network, charging and data recording", all(k in hs for k in ("Service", "Network", "Data recording")) and any(k in hs for k in ("Charging", "On battery", "On AC", "Smart charging")), hs)
+        check("every health item has a tooltip", page.evaluate("[...document.querySelectorAll('#o-health .hc')].every(e=>e.hasAttribute('data-tip'))"))
+        page.evaluate("""()=>{const L=__bt.state.live;L.plugs.forEach(p=>{if(!p.charger){p.keep_on=true;p.always_on={state:'unreachable',offline_s:900}}});L.health={disk_ok:false};__bt.onLiveData(L,L.ts)}""")
+        page.wait_for_timeout(300); hs = page.inner_text("#o-health")
+        check("Always-On unreachable is shown with its retry status", "Always-On Socket unreachable" in hs and "retrying" in hs, hs)
+        check("a hung log drive is shown as a problem", "Log drive not responding" in hs and page.evaluate("[...document.querySelectorAll('#o-health .hc.bad')].length") >= 2, hs)
+        page.evaluate("__bt.pull()"); page.wait_for_timeout(600)
         # ---- live refresh must not disturb what the user is doing (v2.1.1)
         check("pull() is single-flight (overlapping reloads join)", page.evaluate("(()=>{const a=__bt.pull(),b=__bt.pull();return a===b})()"))
         page.wait_for_timeout(800)
