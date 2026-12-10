@@ -12,7 +12,13 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout (sha256 repo; actions/checkout cannot fetch it)
+        shell: bash
+        env: { TOKEN: "${{ github.token }}" }
+        run: |
+          git clone --depth 1 --branch "${GITHUB_REF_NAME}" "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" src_checkout
+          shopt -s dotglob; mv src_checkout/* . ; rmdir src_checkout
+          git log -1 --format='%H %s'
       - name: Toolchain
         shell: pwsh
         run: |
@@ -65,7 +71,13 @@ jobs:
   linux-e2e:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout (sha256 repo; actions/checkout cannot fetch it)
+        shell: bash
+        env: { TOKEN: "${{ github.token }}" }
+        run: |
+          git clone --depth 1 --branch "${GITHUB_REF_NAME}" "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" src_checkout
+          shopt -s dotglob; mv src_checkout/* . ; rmdir src_checkout
+          git log -1 --format='%H %s'
       - uses: actions/setup-python@v5
         with: { python-version: '3.12' }
       - uses: actions/cache@v4
