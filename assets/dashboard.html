@@ -1,0 +1,882 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- SECURITY: this page sends NOTHING anywhere and loads nothing from the internet.  The CSP below enforces it:
+     scripts may only be inline or local files (the live.js written by the service), no images/fonts/connections
+     from outside.  Settings are applied through a batterytelemetry: link handled by the local tray program. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' file:; style-src 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none'">
+<title>Battery Telemetry</title>
+<style>
+:root{--bg:#f3f5f9;--side:#ffffff;--card:#ffffff;--card2:#f7f9fc;--fg:#18202e;--mut:#667389;--line:#e2e7ef;--acc:#2563eb;--acc2:#dbe7ff;
+--b:#2563eb;--w1:#d97706;--w2:#7c3aed;--v:#0d9488;--i:#db2777;--on:#16a34a;--off:#dc2626;--warn:#d97706;--gap:rgba(220,38,38,.10);--shadow:0 1px 2px rgba(16,24,40,.06),0 4px 16px rgba(16,24,40,.05)}
+:root[data-theme=dark]{--bg:#0d1218;--side:#121923;--card:#161e2a;--card2:#1b2432;--fg:#e8edf5;--mut:#8d9ab0;--line:#263245;--acc:#6ea0ff;--acc2:#1f2f52;
+--b:#60a5fa;--w1:#fbbf24;--w2:#a78bfa;--v:#2dd4bf;--i:#f472b6;--on:#4ade80;--off:#f87171;--warn:#fbbf24;--gap:rgba(248,113,113,.14);--shadow:0 1px 2px rgba(0,0,0,.4),0 6px 22px rgba(0,0,0,.28)}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 "Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,sans-serif;display:flex;overflow:hidden}
+button,input,select{font:inherit;color:inherit}
+nav{width:216px;flex:none;background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:14px 10px;gap:2px}
+.brand{display:flex;align-items:center;gap:10px;padding:4px 10px 14px;font-weight:650;font-size:15px;letter-spacing:.01em}
+.brand svg{width:26px;height:26px;color:var(--acc)}
+.tab{display:flex;align-items:center;gap:11px;padding:9px 12px;border-radius:9px;border:0;background:none;color:var(--mut);cursor:pointer;text-align:left;font-weight:550;width:100%}
+.tab svg{width:18px;height:18px;flex:none}
+.tab:hover{background:var(--card2);color:var(--fg)}
+.tab.on{background:var(--acc2);color:var(--acc)}
+.sp{flex:1}
+main{flex:1;min-width:0;display:flex;flex-direction:column;height:100%}
+header{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;padding:12px 24px;border-bottom:1px solid var(--line);background:var(--side)}
+header h1{font-size:17px;margin:0;font-weight:650}
+.pill{display:inline-flex;align-items:center;gap:7px;padding:4px 11px;border-radius:99px;background:var(--card2);border:1px solid var(--line);font-size:12px;color:var(--mut);white-space:nowrap}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--mut)}
+.pill.live .dot{background:var(--on);box-shadow:0 0 0 0 rgba(22,163,74,.6);animation:pulse 2s infinite}
+.pill.warn .dot{background:var(--warn)}.pill.bad .dot{background:var(--off)}
+@keyframes pulse{70%{box-shadow:0 0 0 7px rgba(22,163,74,0)}100%{box-shadow:0 0 0 0 rgba(22,163,74,0)}}
+.btn{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 12px;cursor:pointer;font-weight:550}
+.btn:hover{border-color:var(--acc);color:var(--acc)}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:#fff}.btn.pri:hover{filter:brightness(1.08);color:#fff}
+.btn:disabled{opacity:.45;cursor:default}
+.btn.sm{padding:3px 9px;font-size:12.5px}
+section.page{flex:1;overflow:auto;padding:22px 24px 60px;display:none}
+section.page.on{display:block}
+.wrap{max-width:1240px;margin:0 auto}
+h2.t{font-size:13px;text-transform:uppercase;letter-spacing:.07em;color:var(--mut);margin:26px 0 10px;font-weight:650}
+h2.t:first-child{margin-top:0}
+.grid{display:grid;gap:14px}
+.g2{grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr))}
+.g4{grid-template-columns:repeat(auto-fill,minmax(170px,1fr))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;box-shadow:var(--shadow);position:relative}
+.card h3{margin:0 0 8px;font-size:13.5px;font-weight:650;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.card h3 i{font-style:normal;font-weight:500;font-size:12px;color:var(--mut);display:inline-flex;align-items:center;gap:5px}
+.card h3 i:before{content:"";width:10px;height:3px;border-radius:2px;background:currentColor}
+.hero{display:flex;gap:24px;align-items:center;flex-wrap:wrap}
+.gauge{position:relative;width:170px;height:170px;flex:none}
+.gauge svg{width:100%;height:100%;transform:rotate(-90deg)}
+.gauge .c{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.gauge .c b{font-size:42px;line-height:1;font-weight:650;font-variant-numeric:tabular-nums}
+.gauge .c span{font-size:12px;color:var(--mut);margin-top:4px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:11px 14px;box-shadow:var(--shadow)}
+.tile span{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);font-weight:600}
+.tile b{display:block;font-size:22px;font-weight:620;margin-top:2px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tile small{color:var(--mut);font-size:12px}
+.pos{color:var(--on)}.neg{color:var(--w1)}
+.badge{display:inline-block;padding:2px 9px;border-radius:99px;font-size:11.5px;font-weight:650;background:var(--card2);border:1px solid var(--line);color:var(--mut)}
+.badge.on{background:rgba(22,163,74,.13);color:var(--on);border-color:transparent}.badge.off{background:rgba(220,38,38,.12);color:var(--off);border-color:transparent}
+.badge.hold{background:rgba(217,119,6,.15);color:var(--warn);border-color:transparent}
+.badge.acc{background:var(--acc2);color:var(--acc);border-color:transparent}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden;background:var(--card2)}
+.seg button{border:0;background:none;padding:5px 12px;cursor:pointer;font-weight:550;color:var(--mut);border-right:1px solid var(--line)}
+.seg button:last-child{border-right:0}.seg button:hover{color:var(--fg)}
+.seg button.on{background:var(--acc);color:#fff}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.chips{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.chips .chip{padding:4px 11px;border-radius:99px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-size:12.5px;font-weight:550;color:var(--mut)}
+.chips .chip.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.chips input,.chips select,input.f,select.f,textarea.f{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:5px 9px}
+input:focus,select:focus,button:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+canvas{width:100%;display:block;outline:none}
+.chart{position:relative}
+.chtop{display:flex;gap:10px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;margin-bottom:6px}
+.legend{display:flex;gap:6px;flex-wrap:wrap;flex:1;min-width:220px}
+.lg{display:inline-flex;align-items:baseline;gap:6px;border:1px solid var(--line);background:var(--card2);border-radius:99px;padding:3px 11px;cursor:pointer;font-size:12.5px;max-width:100%}
+.lg:hover{border-color:var(--acc)}.lg.off{opacity:.45;text-decoration:line-through}
+.lg .sw{display:inline-block;width:14px;height:4px;border-radius:2px;align-self:center;flex:none}
+.lg .lv{font-variant-numeric:tabular-nums;font-weight:650}.lg .lr{color:var(--mut);font-size:11px;font-variant-numeric:tabular-nums}
+.tools{display:flex;gap:4px;align-items:center;flex-wrap:wrap}
+.tb{background:var(--card);border:1px solid var(--line);border-radius:7px;padding:2px 9px;cursor:pointer;font-size:12px;font-weight:600;color:var(--mut);min-width:28px}
+.tb:hover{border-color:var(--acc);color:var(--acc)}
+.tools select.fw{padding:2px 6px;font-size:12px}
+.cwrap{position:relative;touch-action:pan-y}
+.readout{margin-top:6px;font-size:12.5px;min-height:22px;overflow-x:auto}
+.readout .hint{color:var(--mut);font-size:12px}
+.readout table{width:auto;min-width:50%}.readout th{position:static;background:none;font-size:11px;padding:3px 12px 3px 0}.readout td{padding:3px 12px 3px 0}
+.readout .sw{display:inline-block;width:10px;height:4px;border-radius:2px;margin-right:7px;vertical-align:middle}
+details.explain{margin-top:6px;font-size:12.5px;color:var(--mut)}
+details.explain summary{cursor:pointer;color:var(--acc);font-weight:600;width:max-content}
+details.explain .exb{white-space:pre-line;margin-top:6px;max-width:900px;line-height:1.55}
+#help{position:fixed;inset:0;background:rgba(8,12,20,.55);z-index:60;display:none;align-items:center;justify-content:center;padding:20px}
+#help.on{display:flex}#help .card{max-width:760px;max-height:86vh;overflow:auto}
+#help kbd{background:var(--card2);border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:0 6px;font:12px Consolas,monospace}
+#help td{padding:5px 14px 5px 0;vertical-align:top;border:0}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:6px 10px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+th{color:var(--mut);font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;font-weight:650;position:sticky;top:0;background:var(--card)}
+.scroll{max-height:380px;overflow:auto;border:1px solid var(--line);border-radius:10px}
+.empty{padding:34px;text-align:center;color:var(--mut)}
+.note{color:var(--mut);font-size:12.5px;margin:8px 0}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:5px 18px;font-size:13px}.kv dt{color:var(--mut)}.kv dd{margin:0;font-variant-numeric:tabular-nums}
+/* settings */
+.setwrap{display:grid;grid-template-columns:210px 1fr;gap:22px}
+.snav{position:sticky;top:0;align-self:start;display:flex;flex-direction:column;gap:2px}
+.snav button{border:0;background:none;text-align:left;padding:8px 12px;border-radius:8px;cursor:pointer;color:var(--mut);font-weight:550}
+.snav button.on{background:var(--acc2);color:var(--acc)}.snav button:hover{color:var(--fg)}
+.srow{display:grid;grid-template-columns:minmax(220px,1fr) minmax(150px,230px);gap:18px;align-items:center;padding:13px 0;border-bottom:1px solid var(--line)}
+.srow:last-child{border-bottom:0}
+.srow.chg{background:linear-gradient(90deg,var(--acc2),transparent 60%);margin:0 -18px;padding-left:18px;padding-right:18px}
+.srow .l b{font-weight:600;display:flex;align-items:center;gap:8px}
+.srow .l small{color:var(--mut);display:block;margin-top:2px;font-size:12.5px;max-width:560px}
+.info{width:16px;height:16px;border-radius:50%;border:1px solid var(--mut);color:var(--mut);font-size:10px;display:inline-flex;align-items:center;justify-content:center;cursor:help;font-weight:700;flex:none}
+.sw{position:relative;width:42px;height:24px;display:inline-block;justify-self:end}
+.sw input{opacity:0;position:absolute;inset:0;margin:0;cursor:pointer;z-index:1}
+.sw i{position:absolute;inset:0;background:var(--line);border-radius:99px;transition:.18s}
+.sw i:after{content:"";position:absolute;width:18px;height:18px;border-radius:50%;background:#fff;left:3px;top:3px;transition:.18s;box-shadow:0 1px 3px rgba(0,0,0,.3)}
+.sw input:checked+i{background:var(--acc)}.sw input:checked+i:after{left:21px}
+.sw input:focus-visible+i{outline:2px solid var(--acc);outline-offset:2px}
+.ctl{justify-self:end;width:100%;display:flex;justify-content:flex-end;gap:6px;align-items:center}
+.ctl input[type=text],.ctl input[type=number],.ctl select{width:100%}
+.ctl input[type=color]{width:42px;height:30px;padding:0;border:1px solid var(--line);border-radius:6px;background:none}
+.bad-v{border-color:var(--off)!important}.err{color:var(--off);font-size:12px;grid-column:1/-1}
+.applybar{position:fixed;left:50%;bottom:18px;transform:translateX(-50%) translateY(120px);background:var(--card);border:1px solid var(--acc);border-radius:14px;padding:10px 14px;display:flex;gap:12px;align-items:center;box-shadow:0 10px 34px rgba(0,0,0,.28);transition:.22s;z-index:20}
+.applybar.show{transform:translateX(-50%)}
+.toast{position:fixed;right:20px;top:64px;max-width:440px;background:var(--card);border:1px solid var(--line);border-left:4px solid var(--acc);border-radius:10px;padding:11px 14px;box-shadow:var(--shadow);z-index:30;display:none;white-space:pre-line}
+.toast.ok{border-left-color:var(--on)}.toast.bad{border-left-color:var(--off)}
+#tip{position:fixed;z-index:50;pointer-events:none;background:#101826;color:#eef2f8;border-radius:9px;padding:9px 12px;font-size:12.5px;line-height:1.45;max-width:380px;box-shadow:0 8px 28px rgba(0,0,0,.4);display:none;white-space:pre-line}
+#ctip{position:fixed;z-index:40;pointer-events:none;background:var(--card);border:1px solid var(--line);border-radius:9px;padding:7px 10px;font-size:12px;box-shadow:var(--shadow);display:none;white-space:pre;font-variant-numeric:tabular-nums}
+code,.mono{font-family:Consolas,"Cascadia Mono",monospace;font-size:12px;background:var(--card2);padding:1px 5px;border-radius:5px}
+pre.cmd{background:var(--card2);border:1px solid var(--line);padding:9px 11px;border-radius:9px;overflow:auto;font:12px Consolas,monospace;white-space:pre-wrap;word-break:break-all;user-select:all}
+@media(max-width:900px){header{padding:10px 14px}section.page{padding:16px 12px 60px}.pill{white-space:normal}.tile b{font-size:18px}#pc1 .grid,#pc2 .grid{grid-template-columns:repeat(auto-fit,minmax(90px,1fr))!important}nav{width:58px}.tab span,.brand span{display:none}.setwrap{grid-template-columns:1fr}.snav{position:static;flex-direction:row;flex-wrap:wrap}.srow{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style></head><body>
+<nav id="nav" aria-label="Sections"></nav>
+<main>
+ <header>
+  <h1 id="ptitle">Overview</h1><span class="sp"></span>
+  <span class="pill" id="livepill" data-tip="Connection to the monitoring service.&#10;LIVE = the service wrote fresh data a moment ago and this page re-reads it automatically.&#10;The page never connects to the internet or opens a network port: it just re-reads a small local file (logs\live.js) written by the service."><span class="dot"></span><span id="livetxt">Connecting…</span></span>
+  <button class="btn sm" id="refresh" data-tip="Reload the live data file once, right now. Useful when live updates are switched off in Settings → Dashboard, or when you want an instant refresh.">Refresh</button>
+  <button class="btn sm" id="pollbtn" data-tip="Ask the service to read the battery and both plugs right now instead of waiting for the next regular check (normally answers within 1-2 seconds).">Poll now</button>
+  <button class="btn sm" id="toolsbtn" data-tip="Open the control menu as administrator (Windows asks for permission), edit config.ini in Notepad, or open the logs folder - without hunting for them in the install folder. Click again to choose.">Tools ▾</button>
+  <button class="btn sm" id="wheelbtn" data-tip="Mouse-wheel behaviour over graphs. Zoom: the wheel zooms the time axis (Shift+wheel scrolls sideways). Scroll page: the wheel scrolls the page as usual and you zoom with the + / − buttons, drag and Shift+drag instead.">Wheel: zoom</button>
+  <button class="btn sm" id="helpbtn" data-tip="Open the quick guide: what every part of this dashboard does, how to use the graphs, and the keyboard shortcuts (press ? at any time).">Guide ?</button>
+  <button class="btn sm" id="themebtn" data-tip="Switch between automatic (follows Windows), dark and light appearance. Only changes how this page looks.">Theme: auto</button>
+ </header>
+ <div id="cfgerr" role="alert" style="display:none;margin:0 24px 8px;padding:10px 14px;border-radius:10px;border:1px solid var(--off);background:var(--card2);white-space:pre-wrap"></div>
+ <div id="thinnote" class="note" style="display:none;margin:0 24px 6px"></div>
+ <section class="page" id="p-overview"></section>
+ <section class="page" id="p-battery"></section>
+ <section class="page" id="p-plugs"></section>
+ <section class="page" id="p-energy"></section>
+ <section class="page" id="p-cloud"></section>
+ <section class="page" id="p-explorer"></section>
+ <section class="page" id="p-alerts"></section>
+ <section class="page" id="p-settings"></section>
+</main>
+<div id="help"><div class="card" id="helpc"></div></div><div id="tip"></div><div id="ctip"></div><div class="toast" id="toast"></div>
+<div class="applybar" id="applybar"><span id="applymsg"></span>
+ <button class="btn sm" id="discard" data-tip="Throw away all the edits you have made on this tab and go back to the values that are currently active. Nothing is changed on the system.">Discard</button>
+ <button class="btn pri sm" id="applybtn" data-tip="Send the changed settings to the monitoring service and the taskbar icon. The page opens a local batterytelemetry: link; Windows may ask once whether to allow it (tick 'always allow'). The service re-checks every value and applies everything or nothing; changes take effect within one polling cycle, no restart needed.">Apply changes</button></div>
+<script>
+const BOOT = /*__BOOT__*/null;
+(function(){
+"use strict";
+const $=(s,r)=>(r||document).querySelector(s), $$=(s,r)=>Array.from((r||document).querySelectorAll(s));
+if(!BOOT){document.body.innerHTML='<div class="empty">Open this page through <code>battery_telemetry dashboard</code>.</div>';return}
+const H=BOOT.history, C=H.cols, M=H.meta, N=(C.ts||[]).length, IV=Math.max(1,M.interval||30),TH=M.thin||null,GAPMAX=TH?Math.max(IV*3,TH.bucket*3):IV*3,GAP=t=>TH&&t<TH.before?Math.max(IV*3,TH.bucket*3):IV*3;
+const CL=BOOT.cloud||[], SCHEMA=BOOT.schema, SBY={};SCHEMA.forEach(s=>SBY[s.key]=s);
+const pad=n=>String(n).padStart(2,"0");
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt=t=>{const d=new Date(t*1000);return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())+" "+pad(d.getHours())+":"+pad(d.getMinutes())+":"+pad(d.getSeconds())};
+const dayKey=t=>{const d=new Date(t*1000);return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())};
+const loc=t=>{const d=new Date(t*1000);return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())+"T"+pad(d.getHours())+":"+pad(d.getMinutes())};
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const th=(n,d)=>{if(n==null||!isFinite(n))return d||"–";return Number(n).toLocaleString(undefined,{maximumFractionDigits:0})};
+const dec=(n,k)=>n==null||!isFinite(n)?"–":Number(n).toLocaleString(undefined,{minimumFractionDigits:k,maximumFractionDigits:k});
+const tipA=t=>' data-tip="'+esc(t)+'" tabindex="0"';
+const ago=s=>s<90?Math.round(s)+" s":s<5400?Math.round(s/60)+" min":Math.round(s/3600)+" h";
+const dur=m=>m==null?"–":m<60?m+" min":Math.floor(m/60)+" h "+pad(m%60)+" min";
+const names=()=>[(live&&live.plugs&&live.plugs[0]&&live.plugs[0].name)||M.names[0],(live&&live.plugs&&live.plugs[1]&&live.plugs[1].name)||M.names[1]];
+const hasPlug=n=>C["r"+n]&&C["r"+n].some(v=>v!==null);
+const metered=n=>C["w"+n]&&C["w"+n].some(v=>v!==null);
+let live=null, tray=null, liveErr=false, liveTs=0, tab="overview", pend={};
+const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+
+/* ───────── tooltips (hover AND keyboard focus) ───────── */
+const TIP=$("#tip");let tipT=0,tipHide=0,tipSrc=null,mx=0,my=0;
+function placeTip(x,y){const w=TIP.offsetWidth,h=TIP.offsetHeight;TIP.style.left=Math.max(6,Math.min(innerWidth-w-8,x+14))+"px";TIP.style.top=Math.max(6,Math.min(innerHeight-h-8,y+16))+"px"}
+function showTip(el,x,y){const t=el.getAttribute("data-tip");if(!t)return;tipSrc=el;if(TIP.textContent!==t)TIP.textContent=t;TIP.style.display="block";placeTip(x,y)}
+function hideTip(){clearTimeout(tipT);clearTimeout(tipHide);tipSrc=null;TIP.style.display="none"}
+/* The page re-renders parts of itself every few seconds.  If the element a tooltip belongs to is replaced while the
+   pointer rests on it, the browser sends no new events, so the tip would hang or vanish.  After every re-render (and
+   on every pointer move) we therefore look at what is really under the pointer and keep / swap / hide the tip. */
+function tipEl(x,y){const e=document.elementFromPoint(x,y);if(!e||!e.closest||e.closest(".cwrap"))return null;return e.closest("[data-tip]")}
+function revalidateTip(){if(TIP.style.display!=="block"||(tipSrc&&tipSrc.isConnected))return;const el=tipEl(mx,my);if(el)showTip(el,mx,my);else hideTip()}
+document.addEventListener("mouseover",e=>{clearTimeout(tipHide);const el=e.target.closest&&e.target.closest("[data-tip]");clearTimeout(tipT);if(!el||(e.target.closest&&e.target.closest(".cwrap"))){hideTip();return}
+ if(el===tipSrc&&TIP.style.display==="block")return;const x=e.clientX,y=e.clientY;tipT=setTimeout(()=>showTip(el,x,y),TIP.style.display==="block"?0:180)});
+document.addEventListener("mousemove",e=>{mx=e.clientX;my=e.clientY;if(TIP.style.display==="block"){revalidateTip();if(TIP.style.display==="block")placeTip(e.clientX,e.clientY)}});
+/* leaving an element hides the tip only after a short grace period, so moving between neighbouring elements or a re-render does not make it blink */
+document.addEventListener("mouseout",e=>{if(!e.relatedTarget||!(e.relatedTarget.closest&&e.relatedTarget.closest("[data-tip]"))){clearTimeout(tipT);clearTimeout(tipHide);tipHide=setTimeout(hideTip,120)}});
+document.addEventListener("focusin",e=>{const el=e.target.closest&&e.target.closest("[data-tip]");if(el&&!(e.target.closest&&e.target.closest(".cwrap"))){const r=el.getBoundingClientRect();showTip(el,r.left,r.bottom)}});
+document.addEventListener("focusout",hideTip);
+/* write innerHTML only when it really changed, so hovered elements are not destroyed by every live refresh */
+function setHTML(el,h){if(el&&el._h!==h){el._h=h;el.innerHTML=h}}
+document.addEventListener("click",()=>{TIP.style.display="none"},true);
+
+/* ───────── animated counters ───────── */
+function setNum(el,v,f){ // f(number)->string ; animates from the previous value
+ if(!el)return;if(v==null||!isFinite(v)){el.textContent="–";el._v=null;return}
+ const from=el._v==null?v:el._v;el._v=v;if(from===v||matchMedia("(prefers-reduced-motion:reduce)").matches){el.textContent=f(v);return}
+ const t0=performance.now();cancelAnimationFrame(el._r);
+ const step=t=>{const k=Math.min(1,(t-t0)/500),e=1-Math.pow(1-k,3);el.textContent=f(from+(v-from)*e);if(k<1)el._r=requestAnimationFrame(step)};el._r=requestAnimationFrame(step)}
+
+/* ───────── interactive chart library (canvas) ─────────
+ o = {x:[...], cat:bool, series:[{y,color,type:'line'|'bar'|'area',axis:0|1,label,unit,dec,step,sign,tip}], h, bands:[[t0,t1]], marks:[{t,color}],
+      ymin,ymax (axis 0 fixed bounds), extra(i)->[lines], key (persistence id), group (charts sharing zoom), explain (text), live (shows window picker)}
+ time charts: x = unix seconds (view = [t0,t1]); category charts: x = labels (view = index range).
+ Interaction: hover = read values; click = pin A, click again = pin B (difference shown); wheel = zoom; drag = pan; shift+drag = zoom box;
+ double-click = reset; legend chips hide/show series; arrow keys / + / - / 0 when the chart has focus. */
+const STD_HELP="Using the chart: move the pointer to read exact values (the numbers in the legend and the table below follow it). Click to pin point A, click again to pin point B: the table then shows both and the difference (B − A). Mouse wheel zooms, drag pans, Shift+drag zooms into a box, double-click resets. Click a legend chip to hide or show that line; double-click it to show only that line. “Fit Y” rescales the vertical axis to what is visible. Keys (chart focused): ← → pan, + − zoom, 0 reset, Esc clears pins.";
+const MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const STEPS=[1,2,5,10,15,30,60,120,300,600,900,1800,3600,7200,10800,21600,43200,86400,172800,604800,1209600,2592000];
+const groups={};let ckey=0,wheelZoom=store.get("wheelzoom")!=="0";
+const charts=new Set();
+function tickList(v0,v1,pw){const span=v1-v0;let st=STEPS[STEPS.length-1];for(const x of STEPS){if(span/x<=Math.max(2,pw/84)){st=x;break}}
+ const off=-new Date(v0*1000).getTimezoneOffset()*60,out=[];for(let t=Math.ceil((v0+off)/st)*st-off;t<=v1+1e-6;t+=st)out.push(t);return{ticks:out,step:st}}
+function tickLabel(t,st,prev){const d=new Date(t*1000),hm=pad(d.getHours())+":"+pad(d.getMinutes()),dl=MON[d.getMonth()]+" "+d.getDate();
+ if(st>=86400)return[dl,""];const l1=st<60?hm+":"+pad(d.getSeconds()):hm;const nd=!prev||new Date(prev*1000).getDate()!==d.getDate();return[l1,nd?dl:""]}
+function nice(a,b,k){const st=(b-a)/k,mag=Math.pow(10,Math.floor(Math.log10(st))),f=st/mag,s=(f<1.5?1:f<3?2:f<7?5:10)*mag,r=[];for(let v=Math.ceil(a/s)*s;v<=b+1e-9;v+=s)r.push(+v.toPrecision(12));return r}
+const sLabel=s=>typeof s.label==="function"?s.label():s.label;
+function lb(arr,v){let a=0,b=arr.length;while(a<b){const m=(a+b)>>1;if(arr[m]<v)a=m+1;else b=m}return a}
+function extent(o){const n=o.x.length;if(o.cat)return[-.5,n-.5];let a=o.x[0],b=o.x[n-1];if(b-a<60){a-=30;b+=30}return[a,b]}
+function curView(cv){const o=cv._o,s=cv._s,f=extent(o);let v=null;const g=o.group&&groups[o.group];
+ if(g&&g.view)v=g.view;else if(s.view)v=s.view;else if(s.follow&&!o.cat)v=[Math.max(f[0],f[1]-s.follow),f[1]];
+ return v?[Math.max(f[0],v[0]),Math.min(f[1],v[1])]:f}
+function isZoomed(cv){const f=extent(cv._o),v=curView(cv);return v[0]>f[0]+1e-9||v[1]<f[1]-1e-9}
+function setView(cv,v){const o=cv._o;if(!o.x.length)return;const f=extent(o),min=o.cat?Math.min(4,o.x.length):Math.max(10,(o.gap||IV)*2);let [a,b]=v;
+ if(b-a<min){const c=(a+b)/2;a=c-min/2;b=c+min/2}
+ if(b-a>=f[1]-f[0]-1e-9){a=f[0];b=f[1]}
+ if(a<f[0]){b+=f[0]-a;a=f[0]}if(b>f[1]){a-=b-f[1];b=f[1]}a=Math.max(f[0],a);
+ const full=a<=f[0]+1e-9&&b>=f[1]-1e-9,val=full?null:[a,b];cv._s.follow=0;syncFollow(cv);
+ if(o.group){(groups[o.group]=groups[o.group]||{view:null}).view=val;for(const c of charts)if(c._o&&c._o.group===o.group){c._s.dirty=true;paint(c)}}else{cv._s.view=val;cv._s.dirty=true;paint(cv)}}
+function syncFollow(cv){const sel=cv._w.querySelector(".fw");if(sel)sel.value=String(cv._s.follow||0)}
+function resetView(cv){const o=cv._o;cv._s.follow=0;if(o.group){(groups[o.group]=groups[o.group]||{}).view=null;for(const c of charts)if(c._o&&c._o.group===o.group){c._s.view=null;c._s.dirty=true;paint(c)}}else{cv._s.view=null;cv._s.dirty=true;paint(cv)}syncFollow(cv)}
+function zoomAt(cv,fx,k){if(!cv._o.x.length)return;const v=curView(cv),c=v[0]+(v[1]-v[0])*fx;setView(cv,[c-(c-v[0])*k,c+(v[1]-c)*k])}
+function panBy(cv,frac){if(!cv._o.x.length)return;const v=curView(cv),d=(v[1]-v[0])*frac;setView(cv,[v[0]+d,v[1]+d])}
+function mkChart(parent,o){
+ const w=document.createElement("div");w.className="chart";w.setAttribute("data-tip",o.tip||"Interactive chart: hover to read values, click to pin points, wheel to zoom, drag to pan. Details under “How to read this chart”.");
+ w.innerHTML='<div class="chtop"><div class="legend"></div><div class="tools"></div></div><div class="cwrap"><canvas tabindex="0" aria-label="chart"></canvas></div><div class="readout"></div><details class="explain"><summary data-tip="Plain-language explanation of what this chart shows and how to use it.">How to read this chart</summary><div class="exb"></div></details>';
+ parent.appendChild(w);const cv=w.querySelector("canvas");cv._w=w;cv._key=o.key||("c"+(++ckey));cv._explain=o.explain||"";cv._group=o.group||null;cv._live=!!o.live;
+ let hid=[];try{hid=JSON.parse(store.get("hid_"+cv._key)||"[]")}catch(e){}
+ cv._s={view:null,pins:[],hidden:new Set(hid),hover:null,fitY:store.get("fity")!=="0",follow:o.live?(+store.get("fw_"+cv._key)||0):0,dirty:true,box:null,sig:""};
+ const T=w.querySelector(".tools");
+ const btn=(t,tip,fn,id)=>{const b=document.createElement("button");b.type="button";b.className="tb";b.textContent=t;b.setAttribute("data-tip",tip);if(id)b.dataset.id=id;b.onclick=fn;T.appendChild(b);return b};
+ if(o.live){const sel=document.createElement("select");sel.className="fw f";sel.setAttribute("data-tip","How much recent history this live graph shows. “All” = everything the live feed holds. Zooming or panning by hand overrides this until you pick a window again.");
+  sel.innerHTML='<option value="300">5 min</option><option value="900">15 min</option><option value="1800">30 min</option><option value="3600">1 h</option><option value="0">All</option>';sel.value=String(cv._s.follow||0);
+  sel.onchange=()=>{cv._s.follow=+sel.value;store.set("fw_"+cv._key,sel.value);if(o.group){(groups[o.group]=groups[o.group]||{}).view=null;for(const c of charts)if(c._o&&c._o.group===o.group){c._s.view=null;c._s.follow=+sel.value;syncFollow(c);c._s.dirty=true;paint(c)}}else{cv._s.view=null;cv._s.dirty=true;paint(cv)}};T.appendChild(sel)}
+ btn("−","Zoom out (wheel down). Shows a longer period.",()=>zoomAt(cv,.5,1.6));
+ btn("+","Zoom in (wheel up). Shows a shorter period with finer time detail.",()=>zoomAt(cv,.5,.6));
+ btn("◀","Scroll back in time (drag the chart or use the left arrow key).",()=>panBy(cv,-.4));
+ btn("▶","Scroll forward in time (drag the chart or use the right arrow key).",()=>panBy(cv,.4));
+ btn("Reset","Show the whole period again (same as double-click).",()=>resetView(cv));
+ const fy=btn("Fit Y","On: the vertical axis rescales to the values currently visible, so small changes become readable when zoomed in. Off: the axis keeps the range of the whole period (shared by all charts).",()=>{const v=!(store.get("fity")!=="0");store.set("fity",v?"1":"0");for(const c of charts){c._s.fitY=v;c._s.dirty=true;if(c.isConnected)paint(c)}});
+ btn("PNG","Save this chart exactly as shown (current zoom, pins and legend selection) as a PNG picture.",()=>{const a=document.createElement("a");a.href=cv.toDataURL("image/png");a.download=cv._key+".png";a.click()});
+ btn("CSV","Download the values of the visible period of this chart as a CSV file (opens in Excel).",()=>{const o=cv._o,v=curView(cv),L=["x,"+o.series.map(x=>'"'+String(sLabel(x)).replace(/"/g,'""')+(x.unit?" ("+x.unit+")":"")+'"').join(",")];
+  for(let i=0;i<o.x.length;i++){const xv=o.cat?i:o.x[i];if(xv<v[0]||xv>v[1])continue;L.push((o.cat?o.x[i]:fmt(o.x[i]))+","+o.series.map(x=>x.y[i]==null?"":x.y[i]).join(","))}download(cv._key+".csv",L.join("\n"))});
+ const rows=()=>{const o=cv._o,v=curView(cv),R=[["x",...o.series.map(x=>sLabel(x)+(x.unit?" ("+x.unit+")":""))]];for(let i=0;i<o.x.length;i++){const xv=o.cat?i:o.x[i];if(xv<v[0]||xv>v[1])continue;R.push([o.cat?o.x[i]:fmt(o.x[i]),...o.series.map(x=>x.y[i]==null?"":x.y[i])])}return R};
+ const title=()=>(w.querySelector("h3")?w.querySelector("h3").textContent:cv._key).trim();
+ btn("PNG 2×","Save a high-resolution PNG (twice the on-screen size) with the chart title and a white background - good for reports and printing.",()=>{const dpr=cv.width/Math.max(1,cv.clientWidth),k=Math.max(1,2/dpr),o=document.createElement("canvas"),hd=Math.round(34*dpr*k);o.width=Math.round(cv.width*k);o.height=Math.round(cv.height*k)+hd;const g=o.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,o.width,o.height);g.fillStyle="#111";g.font=Math.round(15*dpr*k)+"px Segoe UI,Arial";g.fillText(title()+"  ·  "+fmt(Date.now()/1e3),10*dpr*k,hd*.65);g.imageSmoothingQuality="high";g.drawImage(cv,0,hd,o.width,o.height-hd);const a=document.createElement("a");a.href=o.toDataURL("image/png");a.download=cv._key+"@2x.png";a.click()});
+ btn("Copy","Copy the chart as a picture to the clipboard, ready to paste into an e-mail or document.",()=>{try{cv.toBlob(b=>navigator.clipboard.write([new ClipboardItem({"image/png":b})]).then(()=>toast("Chart copied ✓","ok",2500),()=>toast("The browser refused clipboard access - use PNG instead.","bad")))}catch(e){toast("Copying pictures is not supported here - use PNG instead.","bad")}});
+ btn("SVG","Save the visible period as a scalable vector picture (opens in a browser, Inkscape, Word, PowerPoint).",()=>{const o=cv._o,v=curView(cv),W=900,H=360,L=50,B=24;const ser=o.series.map((x,j)=>({x,j}));if(o.cat){toast("SVG export is for time charts; use CSV for this one.","bad");return}
+  let lo=1/0,hi=-1/0;for(const {x} of ser)for(let i=0;i<o.x.length;i++){if(o.x[i]<v[0]||o.x[i]>v[1])continue;const y=x.y[i];if(y==null||!isFinite(y))continue;lo=Math.min(lo,y);hi=Math.max(hi,y)}if(!isFinite(lo)){toast("Nothing visible to export.","bad");return}if(hi===lo){hi+=1;lo-=1}
+  const X=t=>L+(t-v[0])/Math.max(1,v[1]-v[0])*(W-L-10),Y=y=>H-B-(y-lo)/(hi-lo)*(H-B-26);const pal=["#2563eb","#16a34a","#dc2626","#d97706","#7c3aed","#0891b2"];
+  let svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+W+' '+H+'" font-family="Segoe UI,Arial" font-size="11"><rect width="100%" height="100%" fill="#fff"/><text x="'+L+'" y="16" font-size="14" font-weight="600">'+esc(title())+'</text>';
+  for(let k=0;k<=4;k++){const y=lo+(hi-lo)*k/4;svg+='<line x1="'+L+'" x2="'+(W-10)+'" y1="'+Y(y)+'" y2="'+Y(y)+'" stroke="#ddd"/><text x="4" y="'+(Y(y)+4)+'">'+(+y.toFixed(2))+'</text>'}
+  svg+='<text x="'+L+'" y="'+(H-6)+'">'+esc(fmt(v[0]))+'</text><text x="'+(W-10)+'" y="'+(H-6)+'" text-anchor="end">'+esc(fmt(v[1]))+'</text>';
+  ser.forEach(({x,j})=>{let d="",pen=false;for(let i=0;i<o.x.length;i++){if(o.x[i]<v[0]||o.x[i]>v[1])continue;const y=x.y[i];if(y==null||!isFinite(y)){pen=false;continue}d+=(pen?"L":"M")+X(o.x[i]).toFixed(1)+" "+Y(y).toFixed(1);pen=true}
+   svg+='<path d="'+d+'" fill="none" stroke="'+pal[j%pal.length]+'" stroke-width="1.5"/><text x="'+(L+8+j*130)+'" y="32" fill="'+pal[j%pal.length]+'">■ '+esc(sLabel(x))+'</text>'});
+  download(cv._key+".svg",svg+"</svg>","image/svg+xml")});
+ btn("TSV","Copy the visible values as tab-separated text - paste straight into Excel or Google Sheets.",()=>{const t=rows().map(r=>r.join("\t")).join("\n");navigator.clipboard.writeText(t).then(()=>toast("Copied "+(rows().length-1)+" rows ✓","ok",2500),()=>download(cv._key+".tsv",t,"text/tab-separated-values"))});
+ btn("JSON","Download the visible values as a JSON file (for scripts and other tools).",()=>{const R=rows();download(cv._key+".json",JSON.stringify({title:title(),columns:R[0],rows:R.slice(1)},null,1),"application/json")});
+ btn("Print","Open a print-friendly page with this chart; choose “Save as PDF” in the print dialog to get a PDF.",()=>{const u=cv.toDataURL("image/png"),win=window.open("","_blank");if(!win){toast("The browser blocked the print window.","bad");return}win.document.write("<title>"+esc(title())+"</title><h3 style='font-family:Segoe UI,Arial'>"+esc(title())+"</h3><img style='max-width:100%' src='"+u+"'><script>onload=()=>print()<\/script>");win.document.close()});
+ btn("?","Open or close the explanation of this chart.",()=>{const d=w.querySelector("details");d.open=!d.open});
+ w.querySelector(".exb").textContent=(cv._explain?cv._explain+"\n\n":"")+STD_HELP;
+ const cw=w.querySelector(".cwrap");
+ const plotGeom=()=>{const m=cv._m;return m};
+ const frac=e=>{const r=cv.getBoundingClientRect(),m=plotGeom();return m?Math.max(0,Math.min(1,(e.clientX-r.left-m.ML)/m.pw)):.5};
+ const idxAt=e=>{const m=plotGeom(),o=cv._o;if(!m)return null;const r=cv.getBoundingClientRect(),xv=m.v0+((e.clientX-r.left-m.ML)/m.pw)*(m.v1-m.v0);
+  if(o.cat)return Math.max(0,Math.min(o.x.length-1,Math.round(xv)));let i=lb(o.x,xv);if(i>=o.x.length)i=o.x.length-1;if(i>0&&Math.abs(o.x[i-1]-xv)<Math.abs(o.x[i]-xv))i--;return i};
+ let drag=null,hideT=0;
+ cv.addEventListener("mousedown",e=>{if(e.button!==0||!cv._m)return;e.preventDefault();cv.focus();drag={x0:e.clientX,y0:e.clientY,v:curView(cv),moved:false,shift:e.shiftKey,fx0:frac(e)};
+  const mv=ev=>{if(!drag)return;const dx=ev.clientX-drag.x0;if(Math.abs(dx)>4||Math.abs(ev.clientY-drag.y0)>4)drag.moved=true;if(!drag.moved)return;
+   if(drag.shift){cv._s.box=[drag.x0,ev.clientX];paint(cv,true);return}
+   cv.style.cursor="grabbing";const sp=drag.v[1]-drag.v[0],d=-dx/cv._m.pw*sp;setView(cv,[drag.v[0]+d,drag.v[1]+d])};
+  const up=ev=>{window.removeEventListener("mousemove",mv);window.removeEventListener("mouseup",up);cv.style.cursor="";
+   if(drag&&drag.moved&&drag.shift){const r=cv.getBoundingClientRect(),m=cv._m,a=Math.min(drag.x0,ev.clientX)-r.left,b=Math.max(drag.x0,ev.clientX)-r.left;cv._s.box=null;
+    if(b-a>6){const sp=drag.v[1]-drag.v[0];setView(cv,[drag.v[0]+(a-m.ML)/m.pw*sp,drag.v[0]+(b-m.ML)/m.pw*sp])}else paint(cv,true)}
+   else if(drag&&!drag.moved){const i=idxAt(ev);if(i!=null){const x=cv._o.cat?i:cv._o.x[i],p=cv._s.pins;if(p.length>=2)p.length=0;p.push(x);paint(cv,true)}}
+   drag=null};
+  window.addEventListener("mousemove",mv);window.addEventListener("mouseup",up)});
+ cv.addEventListener("mousemove",e=>{clearTimeout(hideT);if(drag&&drag.moved)return;const i=idxAt(e);cv._s.hover=i;cv._s.mx=e.clientX-cv.getBoundingClientRect().left;cv._s.my=e.clientY-cv.getBoundingClientRect().top;paint(cv,true);showCTip(cv,e)});
+ cv.addEventListener("mouseleave",()=>{clearTimeout(hideT);hideT=setTimeout(()=>{cv._s.hover=null;$("#ctip").style.display="none";paint(cv,true)},500)});
+ cv.addEventListener("dblclick",e=>{e.preventDefault();resetView(cv);cv._s.pins.length=0;paint(cv,true)});
+ cv.addEventListener("wheel",e=>{if(!cv._m||!wheelZoom)return;e.preventDefault();
+  if(e.shiftKey||Math.abs(e.deltaX)>Math.abs(e.deltaY)){panBy(cv,(e.deltaX||e.deltaY)>0?.15:-.15);return}zoomAt(cv,frac(e),e.deltaY<0?.78:1.28)},{passive:false});
+ cv.addEventListener("keydown",e=>{const k=e.key;if(k==="ArrowLeft"){panBy(cv,-.2)}else if(k==="ArrowRight"){panBy(cv,.2)}else if(k==="+"||k==="="){zoomAt(cv,.5,.7)}else if(k==="-"){zoomAt(cv,.5,1.4)}else if(k==="0"){resetView(cv)}else if(k==="Escape"){cv._s.pins.length=0;paint(cv,true)}else return;e.preventDefault()});
+ const legend=w.querySelector(".legend");
+ legend.addEventListener("click",e=>{const b=e.target.closest(".lg");if(!b)return;const id=b.dataset.id,h=cv._s.hidden;h.has(id)?h.delete(id):h.add(id);store.set("hid_"+cv._key,JSON.stringify([...h]));cv._s.dirty=true;paint(cv)});
+ legend.addEventListener("dblclick",e=>{const b=e.target.closest(".lg");if(!b)return;const ids=cv._o.series.map(x=>String(sLabel(x))),h=cv._s.hidden,only=ids.every(i=>i===b.dataset.id||h.has(i))&&!h.has(b.dataset.id);
+  h.clear();if(!only)ids.forEach(i=>{if(i!==b.dataset.id)h.add(i)});store.set("hid_"+cv._key,JSON.stringify([...h]));cv._s.dirty=true;paint(cv)});
+ if(window.ResizeObserver)new ResizeObserver(()=>{if(cv.isConnected&&cv._o&&cw.clientWidth!==cv._cw){cv._s.dirty=true;paint(cv)}}).observe(cw);
+ charts.add(cv);cv._o=o;requestAnimationFrame(()=>plot(cv,cv._o));return cv}
+function showCTip(cv,e){const o=cv._o,s=cv._s,i=s.hover;const ct=$("#ctip");if(i==null||!o.x.length){ct.style.display="none";return}
+ const L=[o.cat?String(o.x[i]):fmt(o.x[i])];let best=-1,bd=1e9;
+ o.series.forEach((x,k)=>{if(s.hidden.has(String(sLabel(x)))||x.y[i]==null||!cv._m)return;const yy=cv._m.ypx(x,x.y[i]);const d=Math.abs(yy-s.my);if(d<bd){bd=d;best=k}});
+ o.series.forEach((x,k)=>{if(s.hidden.has(String(sLabel(x))))return;const v=x.y[i];if(v==null)return;L.push((k===best?"► ":"   ")+(x.sign&&v>0?"+":"")+dec(v,x.dec==null?1:x.dec)+" "+(x.unit||"")+"  "+sLabel(x))});
+ if(o.extra){const x2=o.extra(i);if(x2)L.push(...x2.map(t=>"   "+t))}
+ L.push("click = pin A / B");ct.textContent=L.join("\n");ct.style.display="block";
+ const w=ct.offsetWidth,h=ct.offsetHeight;let x=e.clientX+18;if(x+w>innerWidth-8)x=e.clientX-w-18;ct.style.left=Math.max(4,x)+"px";ct.style.top=Math.max(4,Math.min(innerHeight-h-6,e.clientY-h/2))+"px"}
+function plot(cv,o){if(!cv._w)return;o=o||cv._o;o.key=o.key||cv._key;o.explain=o.explain||cv._explain;o.group=o.group||cv._group;o.live=o.live||cv._live;cv._o=o;cv._s.dirty=true;
+ const hint=o.tip;if(hint)cv._w.setAttribute("data-tip",hint);cv._w.querySelector(".exb").textContent=(o.explain?o.explain+"\n\n":"")+STD_HELP;paint(cv)}
+function paint(cv,overlayOnly){
+ const o=cv._o,s=cv._s,cw=cv._w.querySelector(".cwrap");if(!o)return;const dpr=window.devicePixelRatio||1,W=cw.clientWidth||600,Hh=o.h||220;
+ const ser=o.series.map((x,k)=>({x,k,id:String(sLabel(x)),hid:s.hidden.has(String(sLabel(x)))}));
+ const sig=ser.map(q=>q.id).join("|");if(sig!==s.sig){s.sig=sig;buildLegend(cv,ser)}
+ const ML=52,MR=o.series.some(q=>q.axis===1)?52:14,MT=14,MB=o.cat?24:36,pw=W-ML-MR,ph=Hh-MT-MB,n=o.x.length;
+ if(!cv._base)cv._base=document.createElement("canvas");const bs=cv._base;
+ if(s.dirty||!overlayOnly||bs.width!==Math.round(W*dpr)||bs.height!==Math.round(Hh*dpr)){
+  if(cv.width!==Math.round(W*dpr)||cv.height!==Math.round(Hh*dpr)){cv.width=Math.round(W*dpr);cv.height=Math.round(Hh*dpr)}cv.style.height=Hh+"px";cv._cw=cw.clientWidth;
+  if(bs.width!==cv.width||bs.height!==cv.height){bs.width=cv.width;bs.height=cv.height}
+  if(s.dirty||!cv._m){s.dirty=false;drawBase(cv,bs.getContext("2d"),ser,{W,Hh,ML,MR,MT,MB,pw,ph,n,dpr})}}
+ const g=cv.getContext("2d");g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,cv.width,cv.height);g.drawImage(bs,0,0);g.setTransform(dpr,0,0,dpr,0,0);
+ if(cv._m)drawOverlay(cv,g,ser);updateLegend(cv,ser);updateReadout(cv,ser)}
+function drawBase(cv,g,ser,L){
+ const o=cv._o,s=cv._s,{W,Hh,ML,MR,MT,pw,ph,n,dpr}=L;g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,W,Hh);g.font='11px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif';
+ if(!n){g.fillStyle=css("--mut");g.textAlign="center";g.fillText("No data in this range",W/2,Hh/2);cv._m=null;return}
+ const [v0,v1]=curView(cv),span=v1-v0||1,xp=v=>ML+(v-v0)/span*pw;
+ let i0,i1;if(o.cat){i0=Math.max(0,Math.ceil(v0-.5));i1=Math.min(n-1,Math.floor(v1+.5))}else{i0=Math.max(0,lb(o.x,v0)-1);i1=Math.min(n-1,lb(o.x,v1))}
+ const rng=ax=>{let mn=Infinity,mx=-Infinity;const a0=s.fitY?i0:0,a1=s.fitY?i1:n-1;
+  for(const q of ser){const x=q.x;if((x.axis||0)!==ax||q.hid)continue;for(let i=a0;i<=a1;i++){const v=x.y[i];if(v==null||!isFinite(v))continue;if(v<mn)mn=v;if(v>mx)mx=v}if(x.type==="bar"||x.type==="area"){mn=Math.min(mn,0)}}
+  if(ax===0&&o.ymin!=null)mn=o.ymin;if(ax===0&&o.ymax!=null)mx=o.ymax;if(!isFinite(mn)){mn=0;mx=1}if(mx-mn<1e-9){mx=mn+1;mn=Math.min(mn,mx-2)}
+  const p=(mx-mn)*(o.ymax!=null&&ax===0?0:.08);const lo=o.ymin!=null&&ax===0?mn:(mn>=0&&mn-p<0?0:mn-p);return[lo,mx+p]};
+ const R=[rng(0),rng(1)],ypx=(x,v)=>{const r=R[x.axis===1?1:0];return MT+ph-(v-r[0])/(r[1]-r[0])*ph};
+ // bands (offline periods)
+ g.fillStyle=css("--gap");for(const b of o.bands||[]){const a=Math.max(v0,b[0]),c=Math.min(v1,b[1]);if(c<a)continue;const x0=xp(a),x1=xp(c);g.fillRect(x0,MT,Math.max(2,x1-x0),ph)}
+ // grid
+ g.strokeStyle=css("--line");g.lineWidth=1;g.fillStyle=css("--mut");g.textAlign="right";
+ for(const v of nice(R[0][0],R[0][1],Math.max(3,Math.round(ph/46)))){const y=Math.round(MT+ph-(v-R[0][0])/(R[0][1]-R[0][0])*ph)+.5;g.beginPath();g.moveTo(ML,y);g.lineTo(W-MR,y);g.stroke();g.fillText(+v.toFixed(2),ML-6,y+4)}
+ const ax0=ser.find(q=>(q.x.axis||0)===0&&!q.hid),ax1=ser.find(q=>q.x.axis===1&&!q.hid);
+ g.textAlign="left";g.font='600 10.5px "Segoe UI",system-ui,sans-serif';if(ax0&&ax0.x.unit)g.fillText(ax0.x.unit,4,MT-3);
+ g.font='11px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif';
+ if(MR>20){g.textAlign="left";for(const v of nice(R[1][0],R[1][1],Math.max(3,Math.round(ph/46))))g.fillText(+v.toFixed(2),W-MR+6,MT+ph-(v-R[1][0])/(R[1][1]-R[1][0])*ph+4);g.font='600 10.5px "Segoe UI",system-ui,sans-serif';g.textAlign="right";if(ax1&&ax1.x.unit)g.fillText(ax1.x.unit,W-4,MT-3);g.font='11px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif'}
+ g.fillStyle=css("--mut");g.textAlign="center";
+ let tk=null;
+ if(o.cat){const k=Math.max(2,Math.floor(pw/70)),stp=Math.max(1,Math.ceil((i1-i0+1)/k));for(let i=i0;i<=i1;i+=stp){g.fillText(String(o.x[i]).slice(-10),Math.min(W-MR-22,Math.max(ML+22,xp(i))),Hh-8)}}
+ else{tk=tickList(v0,v1,pw);let prev=null;for(const t of tk.ticks){const x=Math.round(xp(t))+.5;g.strokeStyle=css("--line");g.globalAlpha=.55;g.beginPath();g.moveTo(x,MT);g.lineTo(x,MT+ph);g.stroke();g.globalAlpha=1;
+   const lab=tickLabel(t,tk.step,prev);prev=t;g.fillStyle=css("--mut");g.fillText(lab[0],Math.min(W-MR-16,Math.max(ML+16,x)),Hh-20);if(lab[1]){g.fillStyle=css("--fg");g.fillText(lab[1],Math.min(W-MR-16,Math.max(ML+16,x)),Hh-7)}}}
+ // series
+ g.save();g.beginPath();g.rect(ML,MT-2,pw,ph+4);g.clip();
+ const cnt=i1-i0+1,env=!o.cat&&cnt>pw*1.4;
+ for(const q of ser){if(q.hid)continue;const x=q.x,col=css(x.color);g.strokeStyle=col;g.fillStyle=col;const Y=v=>ypx(x,v);
+  if(x.type==="bar"){const unit=pw/span,bw=Math.max(1,Math.min(40,unit*.72)),z=Y(0);g.globalAlpha=.85;for(let i=i0;i<=i1;i++){const v=x.y[i];if(v==null)continue;const xx=xp(o.cat?i:o.x[i]);g.fillRect(xx-bw/2,Math.min(z,Y(v)),bw,Math.max(1,Math.abs(Y(v)-z)))}g.globalAlpha=1;continue}
+  g.lineWidth=1.7;g.lineJoin="round";g.beginPath();let pen=false,last=-1;const gap=(o.gap||GAPMAX);
+  const pt=(i,v)=>{const xx=xp(o.cat?i:o.x[i]),yy=Y(v);if(pen&&!o.cat&&o.x[i]-o.x[last]>gap)pen=false;if(!pen){g.moveTo(xx,yy);pen=true}else{if(x.step&&!env&&last>=0&&x.y[last]!=null)g.lineTo(xx,Y(x.y[last]));g.lineTo(xx,yy)}last=i};
+  if(!env){for(let i=i0;i<=i1;i++){const v=x.y[i];if(v==null||!isFinite(v)){pen=false;continue}pt(i,v)}}
+  else{let b=-1,f=-1,mn=-1,mx=-1,l=-1;const flush=()=>{if(f<0)return;const ids=[...new Set([f,mn,mx,l])].sort((a,c)=>a-c);for(const i of ids)pt(i,x.y[i])};
+   for(let i=i0;i<=i1;i++){const v=x.y[i];if(v==null||!isFinite(v)){flush();f=-1;pen=false;b=-1;continue}const bb=Math.floor(xp(o.x[i]));if(bb!==b){flush();b=bb;f=mn=mx=l=i}else{l=i;if(v<x.y[mn])mn=i;if(v>x.y[mx])mx=i}}flush()}
+  g.stroke();
+  if(x.type==="area"){g.lineTo(xp(o.cat?i1:o.x[i1]),Y(0));g.lineTo(xp(o.cat?i0:o.x[i0]),Y(0));g.globalAlpha=.12;g.fill();g.globalAlpha=1}}
+ for(const m of o.marks||[]){if(m.t<v0||m.t>v1)continue;const xx=Math.round(xp(m.t))+.5;g.strokeStyle=css(m.color);g.setLineDash([4,3]);g.beginPath();g.moveTo(xx,MT);g.lineTo(xx,MT+ph);g.stroke();g.setLineDash([]);g.fillStyle=css(m.color);g.beginPath();g.arc(xx,MT+5,3.4,0,7);g.fill()}
+ g.restore();
+ // frame hint when zoomed
+ cv._m={ML,MR,MT,pw,ph,n,v0,v1,xp,ypx,i0,i1,W,Hh,R};
+ cv.style.cursor="crosshair"}
+function pinIdx(cv,x){const o=cv._o;if(o.cat)return Math.max(0,Math.min(o.x.length-1,Math.round(x)));let i=lb(o.x,x);if(i>=o.x.length)i=o.x.length-1;if(i>0&&Math.abs(o.x[i-1]-x)<Math.abs(o.x[i]-x))i--;return i}
+function valTxt(x,v){return v==null?"–":(x.sign&&v>0?"+":"")+dec(v,x.dec==null?1:x.dec)+(x.unit?" "+x.unit:"")}
+function drawOverlay(cv,g,ser){
+ const o=cv._o,s=cv._s,m=cv._m;const clipX=x=>x>=m.ML-1&&x<=m.ML+m.pw+1;
+ const dots=(i,big)=>{for(const q of ser){if(q.hid)continue;const v=q.x.y[i];if(v==null)continue;g.fillStyle=css(q.x.color);g.strokeStyle=css("--card");g.lineWidth=2;g.beginPath();g.arc(m.xp(o.cat?i:o.x[i]),m.ypx(q.x,v),big?4.5:3.6,0,7);g.fill();g.stroke()}};
+ const tag=["A","B"];
+ s.pins.forEach((p,k)=>{if(p<m.v0||p>m.v1)return;const i=pinIdx(cv,p),x=Math.round(m.xp(o.cat?i:o.x[i]))+.5;g.strokeStyle=css("--fg");g.lineWidth=1.2;g.beginPath();g.moveTo(x,m.MT);g.lineTo(x,m.MT+m.ph);g.stroke();dots(i,true);
+  g.fillStyle=css("--fg");g.beginPath();g.roundRect?g.roundRect(x-8,m.MT-12,16,13,3):g.rect(x-8,m.MT-12,16,13);g.fill();g.fillStyle=css("--card");g.font="700 10px Segoe UI,system-ui,sans-serif";g.textAlign="center";g.fillText(tag[k],x,m.MT-2)});
+ // locked tooltip cards (stay until pins are cleared)
+ g.font="11px Segoe UI,system-ui,sans-serif";const cards=[];
+ s.pins.forEach((p,k)=>{if(p<m.v0||p>m.v1)return;const i=pinIdx(cv,p),L=[(o.cat?String(o.x[i]):fmt(o.x[i]))];for(const q of ser){if(q.hid)continue;const v=q.x.y[i];if(v!=null)L.push([q.x.color,valTxt(q.x,v)+"  "+q.id])}
+  const w=Math.max(...L.map((t,j)=>g.measureText(j?t[1]:t).width))+30,h=L.length*15+8,xx=m.xp(o.cat?i:o.x[i]);let cx=xx+8;if(cx+w>m.ML+m.pw)cx=xx-w-8;cards.push({k,L,w,h,cx,cy:m.MT+4})});
+ if(cards.length===2){const[a,b]=cards;if(a.cx<b.cx+b.w&&b.cx<a.cx+a.w)b.cy=a.cy+a.h+6}
+ for(const c of cards){g.fillStyle=css("--card");g.strokeStyle=css("--fg");g.globalAlpha=.96;g.lineWidth=1;g.beginPath();g.roundRect?g.roundRect(c.cx,c.cy,c.w,c.h,7):g.rect(c.cx,c.cy,c.w,c.h);g.fill();g.stroke();g.globalAlpha=1;g.textAlign="left";
+  c.L.forEach((t,j)=>{const y=c.cy+16+j*15;if(!j){g.fillStyle=css("--fg");g.font="600 11px Segoe UI,system-ui,sans-serif";g.fillText(tag[c.k]+" · "+t,c.cx+8,y);g.font="11px Segoe UI,system-ui,sans-serif"}else{g.fillStyle=css(t[0]);g.fillRect(c.cx+8,y-8,8,3);g.fillStyle=css("--fg");g.fillText(t[1],c.cx+20,y)}})}
+ // hover crosshair
+ const i=s.hover;if(i!=null&&i<o.x.length){const xv=o.cat?i:o.x[i];if(xv>=m.v0&&xv<=m.v1){const x=Math.round(m.xp(xv))+.5;g.strokeStyle=css("--fg");g.globalAlpha=.4;g.lineWidth=1;g.beginPath();g.moveTo(x,m.MT);g.lineTo(x,m.MT+m.ph);g.stroke();g.globalAlpha=1;dots(i,false)}}
+ if(s.box){const r=cv.getBoundingClientRect(),a=Math.min(s.box[0],s.box[1])-r.left,b=Math.max(s.box[0],s.box[1])-r.left;g.fillStyle=css("--acc");g.globalAlpha=.16;g.fillRect(a,m.MT,b-a,m.ph);g.globalAlpha=.8;g.strokeStyle=css("--acc");g.strokeRect(a+.5,m.MT+.5,b-a,m.ph);g.globalAlpha=1}
+ if(isZoomed(cv)){g.fillStyle=css("--acc");g.font="600 10.5px Segoe UI,system-ui,sans-serif";g.textAlign="right";g.fillText("zoomed — double-click to reset",m.ML+m.pw-4,m.MT+ m.ph-6)}}
+function buildLegend(cv,ser){const lg=cv._w.querySelector(".legend");lg.innerHTML="";
+ for(const q of ser){const b=document.createElement("button");b.type="button";b.className="lg";b.dataset.id=q.id;
+  b.setAttribute("data-tip",(q.x.tip?q.x.tip+"\n\n":"")+q.id+(q.x.unit?" ("+q.x.unit+")":"")+"\nClick: hide / show this line.  Double-click: show only this line (again: show all).");
+  b.innerHTML='<i class="sw" style="background:var('+q.x.color+')"></i><span class="ln"></span><b class="lv"></b><small class="lr"></small>';b.querySelector(".ln").textContent=q.id;lg.appendChild(b)}}
+function updateLegend(cv,ser){const o=cv._o,s=cv._s,m=cv._m;const bs=$$(".lg",cv._w);
+ ser.forEach((q,k)=>{const b=bs[k];if(!b)return;b.classList.toggle("off",q.hid);let txt="–",rg="";
+  if(m){const h=s.hover,last=m.i1;const idx=h!=null?h:last;const v=q.x.y[Math.min(idx,o.x.length-1)];txt=valTxt(q.x,v);
+   let mn=Infinity,mx=-Infinity;for(let i=m.i0;i<=m.i1;i++){const y=q.x.y[i];if(y==null)continue;if(y<mn)mn=y;if(y>mx)mx=y}if(isFinite(mn))rg=dec(mn,q.x.dec==null?1:q.x.dec)+" … "+dec(mx,q.x.dec==null?1:q.x.dec)}
+  b.querySelector(".lv").textContent=q.hid?"hidden":txt;b.querySelector(".lr").textContent=q.hid?"":rg})}
+function updateReadout(cv,ser){const o=cv._o,s=cv._s,r=cv._w.querySelector(".readout");
+ if(!cv._m||!o.x.length){r.textContent="";return}
+ const cols=[];if(s.hover!=null)cols.push(["Cursor",s.hover]);s.pins.forEach((p,k)=>cols.push([k?"B":"A",pinIdx(cv,p)]));
+ if(!cols.length){r.innerHTML='<span class="hint">Hover to read values · click to pin A, click again to pin B and compare · wheel = zoom · drag = pan · double-click = reset</span>';return}
+ const head=c=>o.cat?esc(String(o.x[c[1]])):fmt(o.x[c[1]]);const two=s.pins.length===2;
+ let h='<table><tr><th></th>'+cols.map(c=>"<th>"+c[0]+"<br><small>"+head(c)+"</small></th>").join("")+(two?"<th>B − A<br><small>"+(o.cat?"":dur(Math.round(Math.abs(o.x[cols[cols.length-1][1]]-o.x[cols[cols.length-2][1]])/60)))+"</small></th>":"")+"</tr>";
+ for(const q of ser){if(q.hid)continue;h+='<tr><td><i class="sw" style="background:var('+q.x.color+')"></i>'+esc(q.id)+"</td>"+cols.map(c=>"<td>"+valTxt(q.x,q.x.y[c[1]])+"</td>").join("");
+  if(two){const a=q.x.y[cols[cols.length-2][1]],b=q.x.y[cols[cols.length-1][1]];h+="<td><b>"+(a==null||b==null?"–":(b-a>0?"+":"")+dec(b-a,q.x.dec==null?1:q.x.dec)+(q.x.unit?" "+q.x.unit:""))+"</b></td>"}h+="</tr>"}
+ r.innerHTML=h+"</table>"}
+function redrawAll(){for(const c of charts){if(!c.isConnected){charts.delete(c);continue}if(c.offsetParent!==null&&c._o){c._s.dirty=true;paint(c)}}}
+addEventListener("resize",redrawAll);
+addEventListener("keydown",e=>{if(e.key==="Escape"){for(const c of charts)if(c._s&&c._s.pins.length){c._s.pins.length=0;paint(c,true)}}});
+
+/* ───────── range chips ───────── */
+const RANGES=[["1h",3600],["6h",21600],["24h",86400],["7d",604800],["30d",2592000],["90d",7776000],["all",0]];
+function rangeBar(host,key,def,cb,tipTxt){
+ const st=store.get("rg_"+key)||def;const box=document.createElement("div");box.className="chips";
+ box.innerHTML=RANGES.map(r=>'<button class="chip'+(st===r[0]?" on":"")+'" data-r="'+r[0]+'"'+tipA("Show only the last "+(r[0]==="all"?"— no limit: everything ever recorded":r[0])+". "+(tipTxt||""))+">"+(r[0]==="all"?"All":r[0])+"</button>").join("")+
+  '<span class="sp"></span><label class="note"'+tipA("Custom start of the period (your local time). Leave the chips on a preset for a rolling window that follows the newest data.")+'>From <input type="datetime-local" class="f" data-k="from"></label><label class="note"'+tipA("Custom end of the period (your local time).")+'>To <input type="datetime-local" class="f" data-k="to"></label>';
+ host.appendChild(box);const out={sel:st,from:null,to:null};
+ box.addEventListener("click",e=>{const b=e.target.closest(".chip");if(!b)return;$$(".chip",box).forEach(x=>x.classList.toggle("on",x===b));out.sel=b.dataset.r;out.from=out.to=null;$$("input",box).forEach(i=>i.value="");store.set("rg_"+key,out.sel);cb()});
+ box.addEventListener("change",e=>{if(e.target.tagName!=="INPUT")return;const a=Date.parse($('[data-k=from]',box).value)/1e3,b=Date.parse($('[data-k=to]',box).value)/1e3;
+  if(isFinite(a)||isFinite(b)){out.from=isFinite(a)?a:null;out.to=isFinite(b)?b:null;$$(".chip",box).forEach(x=>x.classList.remove("on"));out.sel="custom";cb()}});
+ out.set=(sel,from,to)=>{out.sel=sel||"all";out.from=from||null;out.to=to||null;$$(".chip",box).forEach(x=>x.classList.toggle("on",x.dataset.r===out.sel));const f=$('[data-k=from]',box),t=$('[data-k=to]',box);const loc=v=>{if(!v)return"";const d=new Date(v*1e3);return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())+"T"+pad(d.getHours())+":"+pad(d.getMinutes())};if(f)f.value=loc(out.from);if(t)t.value=loc(out.to);store.set("rg_"+key,out.sel)};
+ out.window=()=>{const end=N?Math.max(C.ts[N-1],liveTs||0):Math.floor(Date.now()/1e3);
+  if(out.sel==="custom")return[out.from||0,out.to||end];const r=RANGES.find(x=>x[0]===out.sel);return[r&&r[1]?end-r[1]:0,end]};return out}
+function lower(t){let a=0,b=N;while(a<b){const m=(a+b)>>1;if(C.ts[m]<t)a=m+1;else b=m}return a}
+function idxRange(w){const lo=lower(w[0]);let hi=lower(w[1]+1)-1;return[lo,Math.min(N-1,hi)]}
+
+/* ───────── navigation ───────── */
+const ICON={overview:'<path d="M3 12l9-8 9 8M5 10v10h5v-6h4v6h5V10"/>',battery:'<rect x="2" y="7" width="18" height="10" rx="2"/><path d="M22 11v2M6 10v4M10 10v4"/>',plugs:'<path d="M9 2v6M15 2v6M6 8h12v3a6 6 0 0 1-12 0zM12 17v5"/>',energy:'<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',cloud:'<path d="M7 18a5 5 0 1 1 1-9.9A6 6 0 0 1 19 11a3.5 3.5 0 0 1-1 7z"/>',explorer:'<path d="M3 3v18h18M7 15l4-5 3 3 5-7"/>',alerts:'<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"/>',settings:'<circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3 1a7 7 0 0 0-2-1.2L14 3h-4l-.4 2.7a7 7 0 0 0-2 1.2l-2.3-1-2 3.4 2 1.5a7 7 0 0 0 0 2.4l-2 1.5 2 3.4 2.3-1a7 7 0 0 0 2 1.2L10 21h4l.4-2.7a7 7 0 0 0 2-1.2l2.3 1 2-3.4-2-1.5c.1-.4.1-.8.1-1.2z"/>'};
+const TABS=[["overview","Overview","Live status of the battery and both plugs: charge level, charge/discharge rate in mAh, plug power, and manual plug control."],
+["battery","Battery","Detailed battery health and history: capacity, wear, cycles, discharge and charge rates over any period."],
+["plugs","Plugs","History of each smart plug: power, voltage, current, switch events and offline periods."],
+["energy","Energy & cost","Daily and monthly electricity use of the plugs, with cost, combining local measurements and imported Smart Life cloud statistics."],
+["cloud","Cloud history","Everything imported from the Smart Life / Tuya cloud: monthly, daily and hourly statistics, totals and the device event log."],
+["explorer","Explorer","Free-form charts of all recorded data with overlay/stacked views, any time range, and CSV/PNG export."],
+["alerts","Alerts","History of everything the service raised: plug unreachable, low battery watchdog, config errors, sleep warnings. Newest first."],
+["settings","Settings","Every configurable option, grouped and explained. Nothing changes until you press Apply."]];
+$("#nav").innerHTML='<div class="brand"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'+ICON.battery+'</svg><span>Battery Telemetry</span></div>'+
+ TABS.map(t=>'<button class="tab" data-t="'+t[0]+'"'+tipA(t[2])+'><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">'+ICON[t[0]]+'</svg><span>'+t[1]+'</span></button>').join("")+
+ '<span class="sp"></span><div class="note" style="padding:0 10px" id="ver"></div>';
+$("#ver").textContent="v"+BOOT.version;if(TH){const n=$("#thinnote");n.style.display="block";n.textContent="ℹ To keep this page fast, data older than 14 days is shown in "+(TH.bucket/60)+"-minute steps ("+TH.from.toLocaleString()+" readings in total; every switch and offline period is kept). The recorded files are complete: CSV export from the command line (export) has everything."}
+const built={};
+function setTab(t){if(!TABS.some(x=>x[0]===t))t="overview";tab=t;$$(".tab").forEach(b=>b.classList.toggle("on",b.dataset.t===t));$$("section.page").forEach(s=>s.classList.toggle("on",s.id==="p-"+t));
+ $("#ptitle").textContent=TABS.find(x=>x[0]===t)[1];if(!built[t]){built[t]=1;BUILD[t]()}else if(REFRESH[t])REFRESH[t]();requestAnimationFrame(redrawAll);store.set("tab",t);try{history.replaceState(null,"","#"+t)}catch(e){}$("#applybar").classList.toggle("show",t==="settings"&&Object.keys(pend).length>0)}
+$("#nav").addEventListener("click",e=>{const b=e.target.closest(".tab");if(b)setTab(b.dataset.t)});
+
+/* ───────── theme ───────── */
+const THEMES=["auto","dark","light"];let themeI=THEMES.indexOf(store.get("theme")||BOOT.config["VISUALIZER.theme"]||"auto");if(themeI<0)themeI=0;
+function applyTheme(){const t=THEMES[themeI];const dark=t==="dark"||(t==="auto"&&matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.dataset.theme=dark?"dark":"light";$("#themebtn").textContent="Theme: "+t;redrawAll()}
+$("#themebtn").onclick=()=>{themeI=(themeI+1)%3;store.set("theme",THEMES[themeI]);applyTheme()};
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change",applyTheme);
+
+/* ───────── live data ───────── */
+/* Settings baseline = what was in config.ini when this page was generated; the live feed overrides it only when it is newer
+   (so a stale live.js left by a stopped service cannot contradict a freshly edited config.ini). */
+function SRC(){return live&&live.settings&&(live.ts||0)>=(M.generated||0)-5?live.settings:BOOT.config}
+function liveOn(){return String(SRC()["VISUALIZER.live_updates"])!=="false"}
+function liveEvery(){const v=SRC()["VISUALIZER.live_interval_seconds"];return Math.max(2,+v||5)}
+function loadScript(url,name){return new Promise(res=>{const s=document.createElement("script");s.src=url+"?t="+Date.now();s.onload=()=>{s.remove();res(true)};s.onerror=()=>{s.remove();res(false)};document.head.appendChild(s)})}
+let pulling=null;
+/* Reload the three small data files in parallel and merge them.  Only ONE reload runs at a time (a second request
+   joins the running one), so slow disks/antivirus can never pile up overlapping reloads that blank the page. */
+function pull(){if(pulling)return pulling;pulling=(async()=>{try{
+ delete window.BT_LIVE;delete window.BT_TRAY;delete window.BT_NOW;
+ const nowUrl=BOOT.liveUrl.replace(/live\.js$/,"live_now.js");
+ const [a]=await Promise.all([loadScript(BOOT.liveUrl),loadScript(BOOT.trayUrl),loadScript(nowUrl)]);
+ if(a&&window.BT_LIVE){live=window.BT_LIVE;liveErr=false;mergeNow(live,window.BT_NOW)}else liveErr=true;liveTs=live?live.ts||0:0;
+ tray=window.BT_TRAY||tray;onLive()}finally{pulling=null}})();return pulling}
+/* live_now.js is written every 5 s by the service (battery %, relays, holds, last settings result); live.js every poll cycle. */
+function mergeNow(L,N){if(!L||!N||N.nonce!==L.nonce||!(N.ts>=L.ts))return;L.ts=N.ts;
+ if(N.battery&&L.battery)Object.assign(L.battery,N.battery);else if(N.battery)L.battery=N.battery;
+ if(N.apply)L.apply=N.apply;if("config_error" in N)L.config_error=N.config_error;if(N.keep_on_paused_until!=null)L.keep_on_paused_until=N.keep_on_paused_until;
+ (N.plugs||[]).forEach(q=>{const p=(L.plugs||[]).find(x=>x.index===q.index);if(p)Object.assign(p,{online:q.online,checked:q.checked,relay:q.relay,power_w:q.power_w,hold:q.hold})})}
+function cfgErr(){const e=$("#cfgerr"),m=live&&live.config_error;if(!e)return;if(m){e.style.display="block";e.textContent="⚠ config.ini has an error and was NOT applied — the previous settings are still active.\n"+m+"\nFix the file (Tools ▾ → Edit config.ini); the previous version is kept as config.ini.bak."}else e.style.display="none"}
+function onLive(){pillUpdate();cfgErr();if(tab==="overview"&&built.overview)REFRESH.overview();if(tab==="settings"&&built.settings)REFRESH.settings();if(tab==="alerts"&&built.alerts)REFRESH.alerts();if(built.battery&&tab==="battery")batteryNow();checkApplyResult();requestAnimationFrame(revalidateTip)}
+/* NOTE: the Battery/Plugs/Energy/Cloud/Explorer tabs show recorded history, which does not change on a live tick; only the "Battery health (now)" card does. Rebuilding their charts every few seconds used to reset zoom, pins and hover. */
+function pillUpdate(){const p=$("#livepill"),t=$("#livetxt");p.className="pill";
+ if(!liveOn()){p.classList.add("warn");t.textContent="Live updates off";return}
+ if(liveErr||!live){p.classList.add("bad");t.textContent=live?"Live data unreadable":"No live data (service not running?)";return}
+ const age=Date.now()/1e3-live.ts,lim=Math.max(30,(live.poll_secs||30)*3+10);
+ if(age>lim){p.classList.add("bad");t.textContent="Service not updating — last data "+ago(age)+" ago";return}
+ p.classList.add("live");t.textContent="LIVE · updated "+ago(Math.max(0,age))+" ago"}
+let timer=0;
+function schedule(){clearInterval(timer);if(liveOn())timer=setInterval(()=>{if(!document.hidden)pull()},liveEvery()*1000);pillUpdate()}
+setInterval(pillUpdate,1000);
+function actionLink(a){if(!live||!live.nonce){toast("The monitoring service is not running (no live data).","bad",6000);return false}const el=document.createElement("a");el.href="batterytelemetry://action?n="+encodeURIComponent(live.nonce)+"&a="+a;el.style.display="none";document.body.appendChild(el);el.click();el.remove();return true}
+$("#pollbtn").onclick=async()=>{if(!actionLink("poll"))return;const b=$("#pollbtn"),t0=live&&live.ts;b.disabled=true;b.textContent="Polling…";toast("Asked the service to poll now. If Windows asks to open “Battery Telemetry”, choose Open.","",4000);
+ for(let i=0;i<8;i++){await new Promise(r=>setTimeout(r,1000));await pull();if(live&&live.ts>t0)break}b.disabled=false;b.textContent="Poll now"};
+$("#toolsbtn").onclick=e=>{let m=$("#toolsmenu");if(m){m.remove();return}m=document.createElement("div");m.id="toolsmenu";m.className="card";m.style.cssText="position:fixed;top:54px;right:150px;z-index:50;padding:6px;display:flex;flex-direction:column;gap:4px";
+ [["menu","Open control menu (administrator)…"],["config","Edit config.ini"],["logs","Open logs folder"]].forEach(([a,t])=>{const b=document.createElement("button");b.className="btn sm";b.textContent=t;b.onclick=()=>{m.remove();actionLink(a)};m.appendChild(b)});document.body.appendChild(m);setTimeout(()=>document.addEventListener("click",function f(ev){if(!m.contains(ev.target)){m.remove()}document.removeEventListener("click",f)},{once:false}),0)};
+$("#refresh").onclick=async()=>{const b=$("#refresh");if(b.disabled)return;b.disabled=true;const t=b.textContent;b.textContent="Refreshing…";const t0=performance.now();
+ try{await pull();const age=live?Math.max(0,Date.now()/1e3-live.ts):null;await new Promise(r=>setTimeout(r,Math.max(0,400-(performance.now()-t0))));
+  if(liveErr||!live)toast("No live data: is the service running?","bad",5000);else toast("Updated ✓ — service data is "+ago(age)+" old","ok",2500)}finally{b.disabled=false;b.textContent=t}};
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&liveOn())pull()});
+
+/* ───────── OVERVIEW ───────── */
+const HOLDS=[["auto","Automatic","Smart charging / keep-on rules control this plug as configured."],["on","Hold ON","Switch it ON now and keep it ON: no automatic rule (smart charging, keep-on, emergency, sleep) may switch it again until you set it back to Automatic."],["off","Hold OFF","Switch it OFF now and keep it OFF: no automatic rule may switch it again until you set it back to Automatic. Warning: if this is the charger plug the laptop will not be charged automatically; you will get an alert if the battery becomes critical."]];
+const BUILD={},REFRESH={};
+const DR=BOOT.config["VISUALIZER.default_range"]||"24h";
+BUILD.overview=function(){
+ const p=$("#p-overview");
+ p.innerHTML='<div class="wrap"><div class="card"><div class="hero"><div class="gauge"'+tipA("Battery charge level. The ring turns amber below the low-battery threshold and green while charging. Source: the Windows battery driver, refreshed every polling cycle.")+'><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" fill="none" stroke="var(--line)" stroke-width="10"/><circle id="ring" cx="60" cy="60" r="52" fill="none" stroke="var(--acc)" stroke-width="10" stroke-linecap="round" stroke-dasharray="326.7" stroke-dashoffset="326.7" style="transition:stroke-dashoffset .6s,stroke .3s"/></svg><div class="c"><b id="o-pct">–</b><span id="o-state">waiting…</span></div></div>'+
+ '<div style="flex:1;min-width:260px"><div class="grid g4" id="o-tiles"></div></div></div></div>'+
+ '<h2 class="t">Smart plugs</h2><div class="grid g2" id="o-plugs"></div>'+
+ '<h2 class="t">Live graphs</h2><div class="grid g2"><div class="card"><h3>Battery level &amp; charge rate <i style="color:var(--b)">Battery %</i><i style="color:var(--i)">Rate mAh/h</i></h3><div id="o-ch1"></div></div><div class="card"><h3>Plug power <i style="color:var(--w1)" id="o-l1"></i><i style="color:var(--w2)" id="o-l2"></i></h3><div id="o-ch2"></div></div></div>'+
+ '<div class="note" id="o-note"></div><h2 class="t">Automation</h2><div class="card" id="o-auto"></div></div>';
+ const T=[["rate","Charge / discharge rate","Current battery current expressed in mAh per hour: positive = charging, negative = discharging. Computed as power (mW) ÷ battery voltage (V), exactly like the PureBattery add-on. It follows the real load, so it jumps with CPU/screen use. Needs a battery that reports its rate to Windows; shows – otherwise."],
+ ["pw","Battery power","Power flowing into (+) or out of (−) the battery, in watts, as reported by the battery driver. While discharging this is what the laptop is drawing."],
+ ["volt","Battery voltage","Battery pack voltage reported by the driver. Together with power it gives the mAh rate."],
+ ["eta","Time remaining","Estimated time until empty (on battery) or until full (charging), from the current rate and remaining capacity. It changes with load, so treat it as a guide."],
+ ["cap","Charge now","Charge currently stored, in mAh (mWh ÷ voltage)."],
+ ["full","Full-charge capacity","What the battery holds when full today. Shrinks as the battery ages."],
+ ["design","Design capacity","What the battery held when new (factory rating)."],
+ ["health","Battery health","Full-charge capacity ÷ design capacity. Below ~80 % the battery is considered worn."],
+ ["cyc","Charge cycles","Number of full charge/discharge cycles the battery reports (not all laptops report it)."]];
+ $("#o-tiles").innerHTML=T.map(t=>'<div class="tile"'+tipA(t[2])+'><span>'+t[1]+'</span><b id="t-'+t[0]+'">–</b><small id="s-'+t[0]+'"></small></div>').join("");
+ $("#o-plugs").innerHTML=[1,2].map(n=>'<div class="card" id="pc'+n+'"><h3><span id="pn'+n+'"></span><span class="sp"></span><span id="pb'+n+'"></span></h3>'+
+  '<div class="grid" style="grid-template-columns:repeat(3,1fr);gap:10px;margin:6px 0 12px"><div class="tile"'+tipA("Power the plug is delivering to the connected device right now. Only metered plugs report it.")+'><span>Power</span><b id="pw'+n+'">–</b></div><div class="tile"'+tipA("Mains voltage measured by the plug.")+'><span>Voltage</span><b id="pv'+n+'">–</b></div><div class="tile"'+tipA("Current drawn through the plug.")+'><span>Current</span><b id="pi'+n+'">–</b></div></div>'+
+  '<div class="row"><span class="note"'+tipA("MANUAL SWITCH. Automatic = the configured rules decide. Hold ON / Hold OFF = you decide: the plug is switched immediately and then NO automatic rule (smart charging, always-on, emergency, sleep) will touch it until you choose Automatic again. The choice survives restarts. Same control as the taskbar icon's right-click menu.")+'>Manual control</span><div class="seg" id="hs'+n+'"'+tipA("Choose how this plug is controlled: Automatic, Hold ON or Hold OFF. Hover each button for details.")+'>'+HOLDS.map(h=>'<button data-h="'+h[0]+'"'+tipA(h[2])+'>'+h[1]+'</button>').join("")+'</div></div><div class="note" id="pt'+n+'"></div></div>').join("");
+ [1,2].forEach(n=>$("#hs"+n).addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;sendSettings([["CONTROL.plug"+n+"_hold",b.dataset.h]],"Plug "+n+" → "+b.textContent)}));
+ const c1=mkChart($("#o-ch1"),{key:"live_batt",group:"live",live:true,x:[],series:[],h:250,tip:"Live battery graph: hover for values, click to pin, wheel to zoom, drag to pan.",explain:"Blue = battery percentage (left axis, stepped because it changes in whole percent). Pink = charge(+) / discharge(−) rate in mAh per hour (right axis); above zero the battery is charging, below zero it is draining. The window picker above chooses how much recent history is shown; zooming or panning by hand overrides it."}),c2=mkChart($("#o-ch2"),{key:"live_plug",group:"live",live:true,x:[],series:[],h:250,tip:"Live plug power graph.",explain:"Watts measured by each smart plug. Both live graphs share the same time window and zoom: zoom one and the other follows, so you can line up a power change with a battery change."});
+ BUILD.overview.c=[c1,c2];REFRESH.overview()};
+REFRESH.overview=function(){
+ const b=live&&live.battery;const ring=$("#ring");
+ if(!live||!b||!b.valid){$("#o-state").textContent=live?"battery not reported":(liveErr?"no live data":"waiting…");setNum($("#o-pct"),null,x=>x);
+  if(!live){liveEmptyNote();return}}
+ else{const pct=b.pct;setNum($("#o-pct"),pct,x=>Math.round(x)+"%");ring.style.strokeDashoffset=326.7*(1-pct/100);
+  ring.style.stroke=b.charging?"var(--on)":pct<=(tray&&tray.settings?+tray.settings["TRAY.low_threshold"]:20)?"var(--off)":"var(--acc)";
+  $("#o-state").textContent=b.charging?"Charging · on AC":b.ac?"On AC · not charging":"On battery"}
+ if(b){const r=b.rate_mah;
+  const rt=$("#t-rate");setNum(rt,r,x=>(x>0?"+":x<0?"−":"")+th(Math.abs(x))+" mAh/h");rt.className=r>0?"pos":r<0?"neg":"";
+  $("#s-rate").textContent=r==null?"battery does not report a rate":r>0?"charging":r<0?"discharging":"idle";
+  setNum($("#t-pw"),b.rate_mw==null?null:b.rate_mw/1000,x=>(x>0?"+":x<0?"−":"")+dec(Math.abs(x),1)+" W");
+  setNum($("#t-volt"),b.voltage_mv==null?null:b.voltage_mv/1000,x=>dec(x,2)+" V");
+  $("#t-eta").textContent=b.eta_min==null?"–":dur(b.eta_min);$("#s-eta").textContent=b.eta_min==null?"":b.charging?"until full":"until empty";
+  setNum($("#t-cap"),b.cap_mah,x=>th(x)+" mAh");setNum($("#t-full"),b.full_mah,x=>th(x)+" mAh");setNum($("#t-design"),b.design_mah,x=>th(x)+" mAh");
+  setNum($("#t-health"),b.health_pct,x=>Math.round(x)+" %");setNum($("#t-cyc"),b.cycles,x=>th(x))}
+ const nm=names();
+ [1,2].forEach(n=>{const pl=live&&live.plugs&&live.plugs.find(x=>x.index===n);const card=$("#pc"+n);card.style.display=pl||hasPlug(n)?"":"none";if(!pl)return;
+  $("#pn"+n).textContent=pl.name;const tags=[];
+  let st=!pl.checked&&!pl.online?'<span class="badge">checking…</span>':!pl.online?'<span class="badge off">unreachable</span>':pl.relay?'<span class="badge on">ON</span>':'<span class="badge off">OFF</span>';
+  if(pl.hold&&pl.hold!=="auto")st+=' <span class="badge hold"'+tipA("This plug is under MANUAL control: no automatic rule will switch it until you choose Automatic.")+'>HELD '+pl.hold.toUpperCase()+'</span>';
+  setHTML($("#pb"+n),st);
+  setNum($("#pw"+n),pl.power_w,x=>dec(x,1)+" W");setNum($("#pv"+n),pl.voltage_v,x=>dec(x,0)+" V");setNum($("#pi"+n),pl.current_ma,x=>th(x)+" mA");
+  $$("#hs"+n+" button").forEach(bn=>bn.classList.toggle("on",bn.dataset.h===(pl.hold||"auto")));
+  if(pl.charger)tags.push("smart-charging charger");if(pl.keep_on)tags.push("always-on");tags.push("checked every "+pl.poll_secs+" s");
+  $("#pt"+n).textContent=tags.join(" · ")+(pl.hold&&pl.hold!=="auto"?" · automatic rules are ignoring this plug":"")});
+ const rg=live&&live.ring||[],x=rg.map(r=>r[0]);const cs=BUILD.overview.c;
+ if(cs){cs[0]._o={x,gap:Math.max(120,(live?live.poll_secs:30)*4),h:250,series:[{y:rg.map(r=>r[1]),color:"--b",unit:"%",label:"Battery",dec:0,step:true,tip:"Battery charge level in percent."},{y:rg.map(r=>r[7]),color:"--i",unit:"mAh/h",label:"Rate",dec:0,axis:1,sign:true,tip:"Charge (+) or discharge (−) current in mAh per hour = battery power ÷ voltage."}],ymin:0,ymax:100};
+  cs[1]._o={x,gap:Math.max(120,(live?live.poll_secs:30)*5),h:250,series:[{y:rg.map(r=>r[3]),color:"--w1",unit:"W",label:()=>nm[0],tip:"Power measured by plug 1."},{y:rg.map(r=>r[4]),color:"--w2",unit:"W",label:()=>nm[1],tip:"Power measured by plug 2."}]};
+  $("#o-l1").textContent=nm[0];$("#o-l2").textContent=nm[1];cs.forEach(c=>plot(c,c._o))}
+ if(live){const ch=live.charge;setHTML($("#o-auto"),'<div class="row" style="gap:22px"><span'+tipA("Smart charging switches the charger plug ON when the battery falls to the lower limit and OFF when it reaches the upper limit, to protect battery health.")+'>Smart charging: <b>'+(ch.enabled?"on":"off")+'</b></span><span'+tipA("The charger plug is switched ON at or below this level.")+'>ON ≤ <b>'+ch.on_below+'%</b></span><span'+tipA("The charger plug is switched OFF at or above this level.")+'>OFF ≥ <b>'+ch.off_above+'%</b></span><span'+tipA("At or below this level the charger is forced ON immediately, ignoring the debounce delay, and you get an alert.")+'>Emergency ≤ <b>'+ch.emergency+'%</b></span>'+
+  '<span'+tipA("The service only talks to the plugs once the local network is confirmed (Wi-Fi may start slowly after boot or wake).")+'>Network gate: <b>'+(live.net_open?"open":"waiting")+'</b></span>'+(live.keep_on_paused_until*1000>Date.now()?'<span class="badge hold"'+tipA("Always-on enforcement is paused (tray menu → Pause always-on socket). It resumes automatically.")+'>always-on paused until '+fmt(live.keep_on_paused_until).slice(11,16)+'</span>':'')+'</div>')}
+ $("#o-note").textContent=liveOn()?"Counters and graphs update by themselves every "+liveEvery()+" s while this page is open.":"Live updates are switched off (Settings → Dashboard). Use Refresh to update once."}
+function liveEmptyNote(){$("#o-note").textContent="No live data yet. Check that the BatteryTelemetry service is running (the taskbar icon's menu → Restart monitoring service) and that this page can read "+BOOT.logDir+"\\live.js."}
+
+/* ───────── KPI helper (history window) ───────── */
+function kpis(lo,hi){
+ let dis=0,disH=0,chg=0,chgH=0,peak=0,kwh=[0,0],stby=[],ev=0,gaps=0;
+ for(let i=lo+1;i<=hi;i++){const dt=C.ts[i]-C.ts[i-1];if(dt<=0||dt>GAP(C.ts[i]))continue;const a=C.b[i-1],b=C.b[i];
+  if(a!==null&&b!==null){const d=b-a;if(!C.ac[i]){if(d<0)dis+=-d;disH+=dt/3600}if(C.ac[i]&&C.ch[i]){if(d>0)chg+=d;chgH+=dt/3600}}
+  for(let n=1;n<=2;n++){const w=C["w"+n];if(w&&w[i]!==null&&w[i-1]!==null)kwh[n-1]+=(w[i]+w[i-1])/2*dt/3.6e6}}
+ for(let i=lo;i<=hi;i++){const w=C.w1&&C.w1[i];if(w!=null){peak=Math.max(peak,w);if(C.r1[i]&&!C.ch[i]&&C.ac[i])stby.push(w)}
+  for(let n=1;n<=2;n++)if(i>lo&&C["r"+n]&&C["r"+n][i]!==null&&C["r"+n][i-1]!==null&&C["r"+n][i]!==C["r"+n][i-1])ev++;
+  if((C.o1&&C.o1[i])||(C.o2&&C.o2[i]))gaps++}
+ stby.sort((a,b)=>a-b);return{dis:disH>.05?dis/disH:null,chg:chgH>.05?chg/chgH:null,cycles:dis/100,kwh,peak,standby:stby.length?stby[stby.length>>1]:null,ev,gaps}}
+function tiles(list){return'<div class="grid g4">'+list.map(t=>'<div class="tile"'+tipA(t[2])+'><span>'+t[0]+'</span><b>'+t[1]+'</b></div>').join("")+'</div>'}
+const noHist='<div class="empty">No telemetry recorded yet. Leave the service running for a few minutes, then press Refresh (or reopen the dashboard).</div>';
+
+/* ───────── BATTERY ───────── */
+BUILD.battery=function(){
+ const p=$("#p-battery");p.innerHTML='<div class="wrap"><h2 class="t">Battery health (now)</h2><div class="card" id="b-now"></div><h2 class="t">History</h2><div id="b-rg"></div><div id="b-k"></div><div class="card" style="margin-top:14px"><h3>Battery level <i style="color:var(--b)">%</i></h3><div id="b-c1"></div></div></div>';
+ const rg=rangeBar($("#b-rg"),"battery",DR,()=>REFRESH.battery(),"Discharge and charge rates are averaged over this period.");BUILD.battery.rg=rg;
+ BUILD.battery.cv=mkChart($("#b-c1"),{key:"battery_hist",x:[],series:[],h:300,explain:"Battery percentage over the chosen period. It is drawn as steps because the percentage changes in whole numbers. Hover the line for the AC / charging state at that moment. Zoom in to see individual readings; the time axis then shows minutes and seconds."});REFRESH.battery()};
+function batteryNow(){const b=live&&live.battery;setHTML($("#b-now"),b&&b.valid?'<dl class="kv"><dt'+tipA("Charge stored right now.")+'>Charge now</dt><dd>'+th(b.cap_mah)+' mAh ('+th(b.cap_mwh)+' mWh)</dd><dt'+tipA("What the battery can hold when full, today.")+'>Full-charge capacity</dt><dd>'+th(b.full_mah)+' mAh</dd><dt'+tipA("Factory capacity of the new battery.")+'>Design capacity</dt><dd>'+th(b.design_mah)+' mAh</dd><dt'+tipA("Full-charge ÷ design capacity.")+'>Wear / health</dt><dd>'+(b.health_pct==null?"–":Math.round(b.health_pct)+" % health ("+Math.round(100-b.health_pct)+" % worn)")+'</dd><dt'+tipA("Charge cycles the battery reports.")+'>Cycles</dt><dd>'+th(b.cycles)+'</dd><dt'+tipA("Positive = charging, negative = discharging.")+'>Rate now</dt><dd>'+(b.rate_mah==null?"–":(b.rate_mah>0?"+":"")+th(b.rate_mah)+" mAh/h · "+dec(b.rate_mw/1000,1)+" W at "+dec(b.voltage_mv/1000,2)+" V")+'</dd></dl>':'<div class="empty">No detailed battery data yet (service not running, or this laptop does not report capacity details to Windows).</div>')}
+REFRESH.battery=function(){
+ batteryNow();
+ if(!N){$("#b-k").innerHTML=noHist;return}
+ const w=BUILD.battery.rg.window(),[lo,hi]=idxRange(w);if(hi<lo){$("#b-k").innerHTML='<div class="empty">No samples in this period.</div>';BUILD.battery.cv._o={x:[],series:[],h:260};plot(BUILD.battery.cv,BUILD.battery.cv._o);return}
+ const k=kpis(lo,hi);
+ $("#b-k").innerHTML=tiles([["Discharge rate",k.dis==null?"–":dec(k.dis,1)+" %/h","How fast the battery percentage fell per hour while running on battery in this period."],["Charge rate",k.chg==null?"–":dec(k.chg,1)+" %/h","How fast the percentage rose per hour while charging."],["Discharge cycles",dec(k.cycles,2),"Total percentage points used on battery in this period ÷ 100: one cycle = 100 % drained."],["Samples",th(hi-lo+1),"Number of recorded readings in this period (one every ~"+IV+" s)."]]);
+ const x=C.ts.slice(lo,hi+1);const cv=BUILD.battery.cv;cv._o={x,gap:GAPMAX,h:300,ymin:0,ymax:100,series:[{y:C.b.slice(lo,hi+1),color:"--b",unit:"%",label:"Battery",dec:0,step:true,tip:"Battery charge level in percent."}],
+  extra:i=>[C.ac[lo+i]?(C.ch[lo+i]?"AC · charging":"AC connected"):"on battery"]};plot(cv,cv._o)};
+
+/* ───────── PLUGS ───────── */
+BUILD.plugs=function(){
+ const p=$("#p-plugs");p.innerHTML='<div class="wrap"><div id="pl-rg"></div><div id="pl-body"></div></div>';
+ BUILD.plugs.rg=rangeBar($("#pl-rg"),"plugs",DR,()=>REFRESH.plugs(),"Switch events and charts cover this period.");REFRESH.plugs()};
+REFRESH.plugs=function(){
+ const box=$("#pl-body");if(!N){box.innerHTML=noHist;return}
+ const w=BUILD.plugs.rg.window(),[lo,hi]=idxRange(w),nm=names();let html="";
+ if(!hasPlug(1)&&!hasPlug(2)){box.innerHTML='<div class="empty">No plug data recorded yet.</div>';return}
+ if(hi<lo){box.innerHTML='<div class="empty">No samples in this period.</div>';return}
+ const k=kpis(lo,hi);BUILD.plugs.cvs=[];
+ [1,2].forEach(n=>{if(!hasPlug(n))return;
+  let sw=[];for(let i=lo+1;i<=hi;i++){const r=C["r"+n];if(r[i]!==null&&r[i-1]!==null&&r[i]!==r[i-1])sw.push([C.ts[i],r[i]])}
+  let off=0;for(let i=lo;i<=hi;i++)if(C["o"+n][i])off++;
+  html+='<h2 class="t">'+esc(nm[n-1])+'</h2>'+tiles([["Switch events",String(sw.length),"How many times the relay changed state in this period (smart charging, manual hold, app, button)."],["Offline samples",String(off),"Readings where the plug did not answer (Wi-Fi/power). Shown as red bands in the charts."],["Energy (measured)",metered(n)?dec(k.kwh[n-1],3)+" kWh":"–","Energy integrated from the power readings in this period (local data)."],["Cost",metered(n)?M.currency+dec(k.kwh[n-1]*M.tariff,2):"–","Energy × tariff (set in Settings → Dashboard)."]])+
+   '<div class="grid g2" style="margin-top:12px"><div class="card"><h3>Power, voltage &amp; current</h3><div id="pc-'+n+'"></div></div><div class="card"><h3>Switch events</h3><div class="scroll" style="max-height:260px">'+(sw.length?'<table><tr><th>Time</th><th>Changed to</th></tr>'+sw.slice(-200).reverse().map(s=>'<tr><td>'+fmt(s[0])+'</td><td><span class="badge '+(s[1]?"on":"off")+'">'+(s[1]?"ON":"OFF")+'</span></td></tr>').join("")+'</table>':'<div class="empty">No switching in this period.</div>')+'</div></div></div>'});
+ box.innerHTML=html;
+ [1,2].forEach(n=>{const h=$("#pc-"+n);if(!h)return;const x=C.ts.slice(lo,hi+1),bands=[];let s=-1;
+  for(let i=lo;i<=hi+1;i++){const on=i<=hi&&C["o"+n][i]===1;if(on&&s<0)s=i;if(!on&&s>=0){bands.push([C.ts[s],C.ts[Math.min(i,hi)]]);s=-1}}
+  const marks=[];for(let i=lo+1;i<=hi;i++){const r=C["r"+n];if(r[i]!==null&&r[i-1]!==null&&r[i]!==r[i-1])marks.push({t:C.ts[i],color:r[i]?"--on":"--off"})}
+  mkChart(h,{key:"plug"+n+"_hist",x,gap:GAPMAX,h:300,bands,marks,explain:"Power in watts (left axis) with current in mA and voltage in V (right axis). Green dashed vertical lines = the relay switched ON, red = switched OFF; reddish bands = the plug did not answer (offline). Hide the lines you do not need with the legend chips to read the others more easily.",series:[{y:C["w"+n].slice(lo,hi+1),color:n===1?"--w1":"--w2",unit:"W",label:"Power",tip:"Power drawn through the plug."},{y:C["i"+n].slice(lo,hi+1),color:"--i",unit:"mA",label:"Current",axis:1,dec:0,tip:"Current drawn through the plug."},{y:C["v"+n].slice(lo,hi+1),color:"--v",unit:"V",label:"Voltage",axis:1,dec:0,tip:"Mains voltage at the plug."}],
+   extra:i=>[C["o"+n][lo+i]?"OFFLINE":C["r"+n][lo+i]?"relay ON":"relay OFF"]})})};
+
+/* ───────── ENERGY ───────── */
+function cloudEnergyMetric(d){const ks=Object.keys(d.daily||{}).concat(Object.keys(d.monthly||{}));return ks.find(k=>k==="add_ele")||ks.find(k=>/ele|energy|kwh/i.test(k))||null}
+function localDaily(n,w){const m={};for(let i=1;i<N;i++){if(C.ts[i]<w[0]||C.ts[i]>w[1])continue;const dt=C.ts[i]-C.ts[i-1];if(dt<=0||dt>GAP(C.ts[i]))continue;const a=C["w"+n][i-1],b=C["w"+n][i];if(a==null||b==null)continue;const k=dayKey(C.ts[i]);m[k]=(m[k]||0)+(a+b)/2*dt/3.6e6}return m}
+BUILD.energy=function(){
+ const p=$("#p-energy");p.innerHTML='<div class="wrap"><div id="e-rg"></div><div id="e-k"></div><div class="card" style="margin-top:14px"><h3>Energy per day <i style="color:var(--w1)">measured here</i><i style="color:var(--w2)">Smart Life cloud</i></h3><div id="e-c"></div><div class="note" id="e-n"></div></div><h2 class="t">Per-day table</h2><div class="scroll" id="e-t"></div></div>';
+ BUILD.energy.rg=rangeBar($("#e-rg"),"energy","30d",()=>REFRESH.energy(),"Daily totals inside this period.");
+ BUILD.energy.cv=mkChart($("#e-c"),{key:"energy_daily",x:[],cat:true,series:[],h:300,explain:"Each bar is one day. Measured = integrated from this program's own plug readings (only while it was running). Cloud = the Smart Life cloud statistics, which also cover days before this program was installed. Use the legend to compare them one at a time."});REFRESH.energy()};
+REFRESH.energy=function(){
+ const w=BUILD.energy.rg.window(),nm=names();const days={};let have=false;
+ const addDay=(k,kind,n,v)=>{(days[k]=days[k]||{})[kind+n]=v;have=true};
+ [1,2].forEach(n=>{if(!metered(n))return;const m=localDaily(n,w);for(const k in m)addDay(k,"l",n,m[k])});
+ const cloudSrc=[];
+ CL.forEach(d=>{const mk=cloudEnergyMetric(d);if(!mk||!d.daily||!d.daily[mk])return;const n=d.plug||0;cloudSrc.push([d,n]);const dd=d.daily[mk];
+  for(const k in dd){const t=Date.parse(k+"T12:00:00")/1e3;if(t<w[0]||t>w[1])continue;addDay(k,"c",n||9,dd[k])}});
+ const keys=Object.keys(days).sort();const tot={l:0,c:0};
+ keys.forEach(k=>{for(const f in days[k]){tot[f[0]]+=days[k][f]}});
+ const kt=[];[1,2].forEach(n=>{if(metered(n))kt.push([nm[n-1]+" (measured)",dec(keys.reduce((s,k)=>s+(days[k]["l"+n]||0),0),3)+" kWh","Energy measured by this program for that plug in the period (integrated power)."])});
+ if(tot.c>0)kt.push(["Cloud statistics",dec(tot.c,3)+" kWh","Energy reported by the Smart Life cloud for the imported devices in the period."]);
+ const best=Math.max(tot.l,tot.c);kt.push(["Estimated cost",M.currency+dec(best*M.tariff,2),"The larger of the two totals × the tariff ("+M.currency+M.tariff+"/kWh, change it in Settings → Dashboard)."]);
+ $("#e-k").innerHTML=have?tiles(kt):'<div class="empty">No energy data in this period. Metered plug readings appear automatically; cloud history is added with menu 9 › 2 (Cloud tools › Import Smart Life / Tuya history) of the control menu (see the Cloud history tab).</div>';
+ const x=keys,s=[];
+ [1,2].forEach(n=>{if(metered(n))s.push({y:keys.map(k=>days[k]["l"+n]==null?null:+days[k]["l"+n].toFixed(4)),color:n===1?"--w1":"--w2",type:"bar",unit:"kWh",label:nm[n-1]+" (measured)",dec:3})});
+ if(tot.c>0)s.push({y:keys.map(k=>{const v=(days[k].c1||0)+(days[k].c2||0)+(days[k].c9||0);return days[k].c1==null&&days[k].c2==null&&days[k].c9==null?null:+v.toFixed(4)}),color:"--v",type:"bar",unit:"kWh",label:"Cloud",dec:3});
+ const cv=BUILD.energy.cv;cv._o={x,cat:true,h:300,series:s};plot(cv,cv._o);
+ $("#e-n").textContent=tot.c>0&&tot.l>0?"Where both exist, the cloud figure is the plug's own counter and is normally slightly higher than the measured one (the program only sees the times it was polling).":"";
+ $("#e-t").innerHTML=keys.length?'<table><tr><th>Day</th><th'+tipA("Energy measured locally for plug 1")+'>Plug 1 measured</th><th'+tipA("Energy measured locally for plug 2")+'>Plug 2 measured</th><th'+tipA("Energy reported by the Smart Life cloud")+'>Cloud</th><th>Cost</th></tr>'+keys.slice().reverse().map(k=>{const d=days[k],c=(d.c1||0)+(d.c2||0)+(d.c9||0),l=(d.l1||0)+(d.l2||0);return'<tr><td>'+k+'</td><td>'+(d.l1==null?"–":dec(d.l1,3))+'</td><td>'+(d.l2==null?"–":dec(d.l2,3))+'</td><td>'+(d.c1==null&&d.c2==null&&d.c9==null?"–":dec(c,3))+'</td><td>'+M.currency+dec(Math.max(c,l)*M.tariff,2)+'</td></tr>'}).join("")+'</table>':'<div class="empty">Nothing to list.</div>'};
+
+/* ───────── CLOUD ───────── */
+const METRIC_LABEL={add_ele:"Energy used (add_ele, kWh)",cur_power:"Power (cur_power)",cur_voltage:"Voltage (cur_voltage)",cur_current:"Current (cur_current)"};
+const metricName=k=>METRIC_LABEL[k]||k;
+BUILD.cloud=function(){
+ const p=$("#p-cloud");
+ if(!CL.length){p.innerHTML='<div class="wrap"><div class="card"><h3>No cloud history imported yet</h3><p>The Smart Life / Tuya cloud keeps long-term statistics (energy per month/day/hour, device event log) that your plugs recorded before this program existed. To bring them in:</p><ol><li>Run <code>BatteryTelemetry_Menu.bat</code> and choose <b>9 (Cloud tools)</b>, then <b>2 (Import Smart Life / Tuya history)</b>.</li><li>Enter your Tuya Cloud project credentials when asked (they are typed into the Python script only; this program never stores them).</li><li>The script writes <code>bt_cloudstats.json</code>; the menu imports it and this tab fills with data, filters and charts.</li></ol><p class="note">Nothing leaves your PC except the script\'s own HTTPS requests to Tuya.</p></div></div>';return}
+ p.innerHTML='<div class="wrap"><div class="card"><div class="row"><label class="note"'+tipA("Which imported Smart Life device to look at. Devices are identified by a short anonymous reference; the plug it belongs to (if matched) is shown.")+'>Device <select class="f" id="c-dev"></select></label><label class="note"'+tipA("Which statistic to chart. Names are Tuya data-point codes: add_ele is energy in kWh; others depend on the device.")+'>Metric <select class="f" id="c-met"></select></label><label class="note"'+tipA("Resolution of the statistic: monthly (whole history), daily (since the oldest day imported), hourly (recent days only, to keep the page light).")+'>Detail <select class="f" id="c-gran"><option value="monthly">Monthly</option><option value="daily" selected>Daily</option><option value="hourly">Hourly</option></select></label><button class="btn sm" id="c-csv"'+tipA("Download the shown series as a CSV file.")+'>CSV</button></div></div><div id="c-rg" style="margin-top:12px"></div><div id="c-k"></div><div class="card"><h3 id="c-h"></h3><div id="c-c"></div></div>'+
+  '<h2 class="t">Device event log</h2><div class="row" style="margin-bottom:8px"><label class="note"'+tipA("Show only events of this kind (data-point code), e.g. switch_1 = relay changes.")+'>Event type <select class="f" id="c-evc"></select></label><label class="note"'+tipA("Search inside the event values.")+'>Search <input class="f" id="c-evs" placeholder="text…"></label><span class="note" id="c-evn"></span></div><div class="scroll" id="c-ev"></div><h2 class="t">Lifetime totals</h2><div class="scroll" id="c-tot"></div></div>';
+ $("#c-dev").innerHTML=CL.map((d,i)=>'<option value="'+i+'">'+esc(d.name)+(d.plug?" (plug "+d.plug+")":"")+' · '+esc(d.ref)+'</option>').join("");
+ BUILD.cloud.rg=rangeBar($("#c-rg"),"cloud","all",()=>REFRESH.cloud(),"Only statistics inside this period are drawn.");
+ BUILD.cloud.cv=mkChart($("#c-c"),{key:"cloud_stat",x:[],cat:true,series:[],h:320,explain:"The statistic chosen above, from the Smart Life cloud, at the chosen detail (monthly / daily / hourly). Bars are totals for the period; for energy (add_ele) they are kWh used. Zoom in on a busy range, or pin two bars (A, B) to see the difference."});
+ const fill=()=>{const d=CL[+$("#c-dev").value],g=$("#c-gran").value,ms=Object.keys((d&&d[g])||{});$("#c-met").innerHTML=(ms.length?ms:["–"]).map(m=>'<option value="'+esc(m)+'">'+esc(metricName(m))+'</option>').join("");
+  const ec=Array.from(new Set((d.events||[]).map(e=>e[1]))).sort();$("#c-evc").innerHTML='<option value="">All</option>'+ec.map(c=>'<option>'+esc(c)+'</option>').join("")};
+ $("#c-dev").onchange=()=>{fill();REFRESH.cloud()};$("#c-gran").onchange=()=>{const m=$("#c-met").value;fill();if(Array.from($("#c-met").options).some(o=>o.value===m))$("#c-met").value=m;REFRESH.cloud()};
+ $("#c-met").onchange=REFRESH.cloud;$("#c-evc").onchange=$("#c-evs").oninput=()=>REFRESH.cloud(true);
+ $("#c-csv").onclick=()=>{const o=BUILD.cloud.cv._o;download("cloud_"+$("#c-met").value+"_"+$("#c-gran").value+".csv","period,value\n"+o.x.map((k,i)=>k+","+(o.series[0].y[i]==null?"":o.series[0].y[i])).join("\n"))};
+ fill();REFRESH.cloud()};
+function download(name,text,type){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type:type||"text/csv"}));a.download=name;a.click()}
+REFRESH.cloud=function(evOnly){
+ if(!CL.length)return;const d=CL[+$("#c-dev").value],g=$("#c-gran").value,m=$("#c-met").value,w=BUILD.cloud.rg.window();
+ if(!evOnly){const ser=(d[g]||{})[m]||{};const toT=k=>Date.parse((k.length===7?k+"-15":k.length===10?k:k.replace(" ","T"))+(k.length>10?":00":"T12:00:00"))/1e3;
+  const keys=Object.keys(ser).sort().filter(k=>{const t=toT(k);return isNaN(t)||(t>=w[0]-86400*(g==="monthly"?31:0)&&t<=w[1]+86400)});
+  const cv=BUILD.cloud.cv;cv._o={x:keys,cat:true,h:320,series:[{y:keys.map(k=>ser[k]),color:"--v",type:g==="hourly"?"line":"bar",unit:m==="add_ele"?"kWh":"",label:metricName(m),dec:3}]};plot(cv,cv._o);
+  $("#c-h").textContent=(d.name||"Device")+" — "+metricName(m)+" ("+g+")";
+  const sum=keys.reduce((s,k)=>s+(ser[k]||0),0);
+  $("#c-k").innerHTML=tiles([["Periods shown",String(keys.length),"Number of "+g+" values in the chart."],["Sum",dec(sum,3),"Total of the shown values (meaningful for energy; for readings like power it is not)."],["Oldest day with data",esc(d.oldest||"–"),"The earliest day the cloud reports for this device."],["Last import",d.updated?fmt(d.updated):"–","When this device's history was last imported."]]);
+  $("#c-tot").innerHTML=Object.keys(d.totals||{}).length?'<table><tr><th>Metric</th><th'+tipA("Cumulative total as reported by the cloud since the device was added.")+'>Lifetime total</th></tr>'+Object.keys(d.totals).map(k=>'<tr><td>'+esc(metricName(k))+'</td><td>'+dec(d.totals[k],3)+'</td></tr>').join("")+'</table>':'<div class="empty">No lifetime totals imported.</div>'}
+ const ec=$("#c-evc").value,q=($("#c-evs").value||"").toLowerCase();
+ let ev=(d.events||[]).filter(e=>(!ec||e[1]===ec)&&e[0]>=w[0]&&e[0]<=w[1]&&(!q||(String(e[2])+" "+e[1]).toLowerCase().includes(q)));const tot=ev.length;ev=ev.slice(-500).reverse();
+ $("#c-evn").textContent=th(tot)+" events"+(tot>500?" (newest 500 shown)":"")+(d.eventsTotal>(d.events||[]).length?" · the page holds the newest "+th(d.events.length)+" of "+th(d.eventsTotal)+" stored":"");
+ $("#c-ev").innerHTML=ev.length?'<table><tr><th>Time</th><th>Event</th><th>Value</th></tr>'+ev.map(e=>'<tr><td>'+fmt(e[0])+'</td><td>'+esc(e[1])+'</td><td>'+esc(typeof e[2]==="boolean"?(e[2]?"ON":"OFF"):e[2])+' '+esc(e[3]||"")+'</td></tr>').join("")+'</table>':'<div class="empty">No events match.</div>'};
+
+/* ───────── EXPLORER ───────── */
+BUILD.explorer=function(){
+ const p=$("#p-explorer");if(!N){p.innerHTML='<div class="wrap">'+noHist+'</div>';return}
+ p.innerHTML='<div class="wrap"><div id="x-rg"></div><div class="row" style="margin-bottom:12px"><div class="seg" id="x-mode"'+tipA("Choose between one chart per kind of data (Stacked) or a single combined chart (Overlay).")+'><button data-m="stack" class="on"'+tipA("One chart per kind of data, stacked vertically: battery, plug power, voltage/current.")+'>Stacked</button><button data-m="over"'+tipA("A single chart overlaying battery % with plug power and relay switch markers: good for seeing cause and effect.")+'>Overlay</button><button data-m="cmp"'+tipA("Compare two periods: key figures side by side with the difference, and the battery curve of both periods laid over each other by elapsed time.")+'>Compare</button></div><span class="sp"></span><select class="f" id="x-views"'+tipA("Saved views: a bookmark of the Explorer's mode and time range. Pick one to jump back to it.")+'><option value="">Saved views…</option></select><button class="btn sm" id="x-vsave"'+tipA("Save the current Explorer mode and period under a name (kept in this browser only).")+'>Save view</button><button class="btn sm" id="x-vdel"'+tipA("Delete the view selected in the list.")+'>Delete view</button><button class="btn sm" id="x-csv"'+tipA("Download the readings in the shown period as a CSV file (opens in Excel).")+'>CSV</button><button class="btn sm" id="x-png"'+tipA("Save the charts below as one PNG image.")+'>PNG</button></div><div id="x-ch"></div><div class="note">Dashed vertical lines mark relay switches (green = ON, red = OFF). Red-tinted bands = plug unreachable.</div></div>';
+ const st={mode:"stack"};BUILD.explorer.st=st;BUILD.explorer.rg=rangeBar($("#x-rg"),"explorer",DR,()=>REFRESH.explorer(),"All charts below cover this period.");
+ $("#x-mode").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;st.mode=b.dataset.m;$$("#x-mode button").forEach(x=>x.classList.toggle("on",x===b));REFRESH.explorer()});
+ const views=()=>{try{return JSON.parse(store.get("views")||"[]")}catch(e){return[]}};
+ const fillViews=sel=>{const v=views();$("#x-views").innerHTML='<option value="">Saved views…</option>'+v.map((x,i)=>'<option value="'+i+'">'+esc(x.name)+'</option>').join("");if(sel!=null)$("#x-views").value=sel};fillViews();
+ const setMode=m=>{st.mode=m;$$("#x-mode button").forEach(x=>x.classList.toggle("on",x.dataset.m===m))};
+ $("#x-vsave").onclick=()=>{const name=(window.prompt("Name for this view:","")||"").trim().slice(0,40);if(!name)return;const rg=BUILD.explorer.rg,v=views().filter(x=>x.name!==name);v.push({name,mode:st.mode,sel:rg.sel,from:rg.from,to:rg.to,cmp:st.cmp||null});store.set("views",JSON.stringify(v.slice(-30)));fillViews(v.length-1);toast("View “"+name+"” saved ✓","ok",2500)};
+ $("#x-views").onchange=()=>{const v=views()[+$("#x-views").value];if(!v)return;setMode(v.mode||"stack");st.cmp=v.cmp||null;BUILD.explorer.rg.set(v.sel,v.from,v.to);REFRESH.explorer()};
+ $("#x-vdel").onclick=()=>{const i=$("#x-views").value;if(i==="")return;const v=views();v.splice(+i,1);store.set("views",JSON.stringify(v));fillViews()};
+ $("#x-csv").onclick=()=>{const w=BUILD.explorer.rg.window(),[lo,hi]=idxRange(w);const h=["time","battery_pct","ac","charging"],cols=["b","ac","ch"];for(let n=1;n<=2;n++)if(hasPlug(n))for(const k of["r","o","w","v","i"]){h.push("plug"+n+"_"+k);cols.push(k+n)}
+  const L=[h.join(",")];for(let i=lo;i<=hi;i++)L.push([fmt(C.ts[i])].concat(cols.map(k=>C[k][i]===null?"":C[k][i])).join(","));download("telemetry.csv",L.join("\n"))};
+ $("#x-png").onclick=()=>{const cs=$$("#x-ch canvas");if(!cs.length)return;const w=cs[0].width,h=cs.reduce((s,c)=>s+c.height+8,0),o=document.createElement("canvas");o.width=w;o.height=h;const g=o.getContext("2d");g.fillStyle=css("--card");g.fillRect(0,0,w,h);let y=0;for(const c of cs){g.drawImage(c,0,y);y+=c.height+8}
+  const a=document.createElement("a");a.href=o.toDataURL("image/png");a.download="telemetry.png";a.click()};
+ REFRESH.explorer()};
+function cmpStats(a,b){const lo=lower(a),hi=Math.min(N-1,lower(b+1)-1);const o={n:0,bsum:0,bmin:null,bmax:null,ac:0,span:0,kwh:[0,0],sw:[0,0],off:[0,0]};if(hi<lo)return o;
+ for(let i=lo;i<=hi;i++){const bv=C.b[i];if(bv!=null){o.n++;o.bsum+=bv;o.bmin=o.bmin==null?bv:Math.min(o.bmin,bv);o.bmax=o.bmax==null?bv:Math.max(o.bmax,bv)}
+  const dt=i>lo?C.ts[i]-C.ts[i-1]:0;if(dt>0&&dt<=GAP(C.ts[i])){o.span+=dt;if(C.ac[i]===1)o.ac+=dt;for(let n=1;n<=2;n++){const w=C["w"+n]&&C["w"+n][i];if(w!=null)o.kwh[n-1]+=w*dt/3.6e6}}
+  for(let n=1;n<=2;n++){const r=C["r"+n];if(r&&i>lo&&r[i]!=null&&r[i-1]!=null&&r[i]!==r[i-1])o.sw[n-1]++;if(C["o"+n]&&C["o"+n][i]===1)o.off[n-1]+=dt>0&&dt<=GAP(C.ts[i])?dt:0}}
+ o.avg=o.n?o.bsum/o.n:null;return o}
+function cmpCurve(a,b,K){const lo=lower(a),hi=Math.min(N-1,lower(b+1)-1),y=new Array(K).fill(null),sum=new Array(K).fill(0),cnt=new Array(K).fill(0),D=Math.max(1,b-a);
+ for(let i=lo;i<=hi;i++){const v=C.b[i];if(v==null)continue;const k=Math.min(K-1,Math.floor((C.ts[i]-a)/D*K));sum[k]+=v;cnt[k]++}for(let k=0;k<K;k++)if(cnt[k])y[k]=Math.round(sum[k]/cnt[k]*10)/10;return y}
+function renderCompare(box){const st=BUILD.explorer.st,end=C.ts[N-1],loc=v=>{const d=new Date(v*1e3);return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())+"T"+pad(d.getHours())+":"+pad(d.getMinutes())};
+ const presets={d:["Last 24 h vs the 24 h before",86400],w:["Last 7 days vs the 7 days before",604800],m:["Last 30 days vs the 30 days before",2592000]};
+ const setP=k=>{const L=presets[k][1];st.cmp={a:[end-L,end],b:[end-2*L,end-L],p:k}};if(!st.cmp)setP("w");const c=st.cmp;
+ box.innerHTML='<div class="card" style="margin-bottom:12px"><h3>Compare two periods</h3><div class="row" style="gap:10px;flex-wrap:wrap"><select class="f" id="c-p"'+tipA("Quick choices. Or set both periods by hand with the date fields.")+'>'+Object.keys(presets).map(k=>'<option value="'+k+'"'+(c.p===k?" selected":"")+'>'+presets[k][0]+'</option>').join("")+'<option value=""'+(c.p?"":" selected")+'>Custom</option></select>'+
+  '<label class="note">Period A <input type="datetime-local" class="f" id="c-a0" value="'+loc(c.a[0])+'"> – <input type="datetime-local" class="f" id="c-a1" value="'+loc(c.a[1])+'"></label><label class="note">Period B <input type="datetime-local" class="f" id="c-b0" value="'+loc(c.b[0])+'"> – <input type="datetime-local" class="f" id="c-b1" value="'+loc(c.b[1])+'"></label></div><div id="c-t" style="margin-top:12px"></div></div><div class="card"><h3>Battery % over elapsed time <i>A = blue, B = orange</i></h3><div id="c-ch"></div></div>';
+ const redo=()=>{const g=id=>Date.parse($(id).value)/1e3;const a0=g("#c-a0"),a1=g("#c-a1"),b0=g("#c-b0"),b1=g("#c-b1");if([a0,a1,b0,b1].every(isFinite)&&a1>a0&&b1>b0){st.cmp={a:[a0,a1],b:[b0,b1],p:""};REFRESH.explorer()}};
+ $("#c-p").onchange=e=>{if(e.target.value){setP(e.target.value);REFRESH.explorer()}};["#c-a0","#c-a1","#c-b0","#c-b1"].forEach(id=>$(id).onchange=redo);
+ const A=cmpStats(c.a[0],c.a[1]),B=cmpStats(c.b[0],c.b[1]),nm=names(),f1=v=>v==null?"–":dec(v,1),pc=(x,y)=>x==null||y==null?"–":(x-y>0?"+":x-y<0?"−":"")+dec(Math.abs(x-y),1);
+ const acp=o=>o.span?o.ac/o.span*100:null,hh=o=>o.span/3600;
+ const row=(l,a,b,d,tip)=>'<tr><td'+tipA(tip)+'>'+l+'</td><td>'+a+'</td><td>'+b+'</td><td>'+d+'</td></tr>';
+ let h='<table><tr><th></th><th>Period A</th><th>Period B</th><th>A − B</th></tr>'+row("Samples",A.n,B.n,A.n-B.n,"Number of battery readings in each period.")+
+  row("Battery average",f1(A.avg)+" %",f1(B.avg)+" %",pc(A.avg,B.avg)+" %","Mean battery percentage.")+row("Battery lowest",A.bmin==null?"–":A.bmin+" %",B.bmin==null?"–":B.bmin+" %",A.bmin==null||B.bmin==null?"–":(A.bmin-B.bmin)+" %","Deepest discharge reached.")+row("Battery highest",A.bmax==null?"–":A.bmax+" %",B.bmax==null?"–":B.bmax+" %",A.bmax==null||B.bmax==null?"–":(A.bmax-B.bmax)+" %","Highest charge reached.")+
+  row("Time on AC power",f1(acp(A))+" %",f1(acp(B))+" %",pc(acp(A),acp(B))+" %","Share of recorded time the laptop was on AC.")+row("Recorded time",dec(hh(A),1)+" h",dec(hh(B),1)+" h",pc(hh(A),hh(B))+" h","Time covered by readings (gaps over 3 intervals are not counted).");
+ for(let n=1;n<=2;n++){if(!hasPlug(n))continue;h+=row(esc(nm[n-1])+" energy",dec(A.kwh[n-1],3)+" kWh",dec(B.kwh[n-1],3)+" kWh",(A.kwh[n-1]-B.kwh[n-1]>=0?"+":"−")+dec(Math.abs(A.kwh[n-1]-B.kwh[n-1]),3)+" kWh","Energy measured locally by the plug (power × time).")+row(esc(nm[n-1])+" switch changes",A.sw[n-1],B.sw[n-1],A.sw[n-1]-B.sw[n-1],"How many times the relay changed state.")+row(esc(nm[n-1])+" unreachable",dur(Math.round(A.off[n-1]/60)),dur(Math.round(B.off[n-1]/60)),"","Time the plug could not be reached.")}
+ $("#c-t").innerHTML=h+'</table>';
+ const K=120,ya=cmpCurve(c.a[0],c.a[1],K),yb=cmpCurve(c.b[0],c.b[1],K),D=Math.max(c.a[1]-c.a[0],c.b[1]-c.b[0]),lab=[];for(let k=0;k<K;k++){const s=(k+.5)/K*D;lab.push(s<5400?Math.round(s/60)+" min":s<172800?dec(s/3600,1)+" h":dec(s/86400,1)+" d")}
+ mkChart($("#c-ch"),{key:"x_cmp",cat:true,x:lab,h:340,ymin:0,ymax:100,series:[{y:ya,color:"--b",unit:"%",label:"Period A",dec:1,step:false},{y:yb,color:"--w2",unit:"%",label:"Period B",dec:1,step:false}],explain:"Average battery percentage of period A and period B, both drawn from their own start. The horizontal axis is time elapsed since the start of each period, so the two shapes can be compared directly."})}
+REFRESH.explorer=function(){
+ if(!N)return;if(BUILD.explorer.st.mode==="cmp"){renderCompare($("#x-ch"));return}const st=BUILD.explorer.st,w=BUILD.explorer.rg.window(),[lo,hi]=idxRange(w),box=$("#x-ch");box.innerHTML="";if(hi<lo){box.innerHTML='<div class="empty">No samples in this period.</div>';return}
+ const nm=names(),x=C.ts.slice(lo,hi+1),sl=k=>C[k].slice(lo,hi+1);
+ const bands=[],marks=[];[1,2].forEach(n=>{if(!C["o"+n])return;let s=-1;for(let i=lo;i<=hi+1;i++){const on=i<=hi&&C["o"+n][i]===1;if(on&&s<0)s=i;if(!on&&s>=0){bands.push([C.ts[s],C.ts[Math.min(i,hi)]]);s=-1}}
+  const r=C["r"+n];if(r)for(let i=lo+1;i<=hi;i++)if(r[i]!==null&&r[i-1]!==null&&r[i]!==r[i-1])marks.push({t:C.ts[i],color:r[i]?"--on":"--off"})});
+ const bs={y:sl("b"),color:"--b",unit:"%",label:"Battery",dec:0,step:true};
+ const ws=[];[1,2].forEach(n=>{if(metered(n))ws.push({y:sl("w"+n),color:n===1?"--w1":"--w2",unit:"W",label:nm[n-1]+" power"})});
+ const card=(t,o)=>{const c=document.createElement("div");c.className="card";c.style.marginBottom="12px";c.innerHTML="<h3>"+t+"</h3>";box.appendChild(c);mkChart(c,Object.assign({x,gap:GAPMAX,bands,marks,group:"explorer"},o))};
+ if(st.mode==="over")card("Battery % with plug power and relay switches",{key:"x_over",explain:"Battery percentage (left axis) over plug power in watts (right axis) with relay switches marked as vertical dashed lines (green ON, red OFF). Look for a power change right after a switch, or a battery rise after the charger plug turns ON.",h:420,ymin:0,series:[Object.assign({},bs,{axis:0}),...ws.map(s=>Object.assign({},s,{axis:1}))]});
+ else{card("Battery %",{key:"x_batt",explain:"Battery percentage. All charts on this page share one zoom: zoom or pan here and the others follow.",h:240,ymin:0,ymax:100,series:[bs]});if(ws.length)card("Plug power (W)",{key:"x_pw",h:220,series:ws});if(metered(1))card(esc(nm[0])+" — voltage (V) and current (mA)",{key:"x_vi",h:200,series:[{y:sl("v1"),color:"--v",unit:"V",label:"Voltage",tip:"Mains voltage at plug 1."},{y:sl("i1"),color:"--i",unit:"mA",label:"Current",axis:1,dec:0,tip:"Current through plug 1."}]})}};
+
+/* ───────── SETTINGS ───────── */
+const GROUPS=[["charging","Smart charging","Automatic charger control from the battery level."],["plugs","Plugs & manual control","Names, polling, always-on behaviour and manual holds."],["monitoring","Monitoring","How often data is collected and logged."],["network","Network","How the service waits for Wi-Fi before talking to plugs."],["dashboard","Dashboard","Live updates, appearance and electricity tariff."],["taskbar","Taskbar icon","Notifications, tooltip content, font and colours (this PC user only)."],["archive","Archive","Long-term storage housekeeping."]];
+/* key → [group, label, short description, detailed tooltip] */
+const TXT={
+"SMART_CHARGING_AUTOMATION.enabled":["charging","Smart charging","Turn the charger plug on and off automatically.","Master switch. ON: the service switches the charger plug ON when the battery drops to the lower limit and OFF at the upper limit, keeping the battery between them, which slows wear. OFF: the plug is never touched by charging logic (always-on enforcement and manual holds still work). Takes effect within one polling cycle."],
+"SMART_CHARGING_AUTOMATION.turn_on_below":["charging","Start charging at or below (%)","Plug switches ON when the battery reaches this level.","Battery percentage at or below which the charger plug is switched ON. Must be lower than the stop level. Lower values deepen the discharge (more wear per cycle) but give more time between charges. Typical: 15–30."],
+"SMART_CHARGING_AUTOMATION.turn_off_above":["charging","Stop charging at or above (%)","Plug switches OFF when the battery reaches this level.","Battery percentage at or above which the charger plug is switched OFF. Keeping lithium batteries below ~80 % noticeably extends their lifespan. Must be higher than the start level. Typical: 75–85."],
+"SMART_CHARGING_AUTOMATION.emergency_on_below":["charging","Emergency level (%)","Below this the charger is forced ON immediately.","At or below this percentage the charger is switched ON immediately, skipping the minimum-time-between-switches delay, and an alert is shown. 0 disables the emergency rule. It never overrides a manual hold (you get an alert instead)."],
+"SMART_CHARGING_AUTOMATION.min_switch_interval_seconds":["charging","Minimum time between switches (s)","Prevents rapid on/off flapping.","After the plug has been switched, the service waits at least this long before switching it again (except emergencies). Protects the relay and the charger from rapid cycling when the battery hovers around a limit. Default 60."],
+"SMART_CHARGING_AUTOMATION.off_on_suspend":["charging","Switch charger OFF before sleep","Avoid charging while the laptop sleeps.","When the laptop goes to sleep the charger plug is switched OFF first, so it does not keep charging past the stop level while nobody is monitoring. On wake the normal rules resume immediately."],
+"SMART_CHARGING_AUTOMATION.notify_on_failure":["charging","Alert when the plug fails","Pop-up if a switch command fails.","Shows a notification when the plug could not be switched after all retries (plug offline, wrong key, Wi-Fi). Emergency failures always alert regardless of this."],
+"SMART_PLUG_1.name":["plugs","Plug 1 name","Display name for plug 1.","Only a label shown here, in the tray tooltip and in logs. It does not change anything on the plug or in the Smart Life app."],
+"SMART_PLUG_1.poll_seconds":["plugs","Plug 1 check interval (s)","0 = use the general polling interval.","How often plug 1 is read. 0 follows the general interval from Monitoring. Shorter intervals give finer power graphs but more Wi-Fi traffic (local only, never the internet)."],
+"SMART_PLUG_2.name":["plugs","Plug 2 name","Display name for plug 2.","Only a label for the second plug (shown in this dashboard, the tray tooltip and logs)."],
+"SMART_PLUG_2.poll_seconds":["plugs","Plug 2 check interval (s)","How often plug 2 is read.","0 follows the general interval. For an always-on socket this is also the longest time it can stay off before being switched back on. Default 60."],
+"SMART_PLUG_2.keep_on":["plugs","Plug 2 always on","Switch it back on if found off.","ON: whenever plug 2 is found OFF it is switched ON again at the next check (so a power cut or app timer cannot leave it off). OFF: plug 2 is only monitored. A manual hold or the tray's 'Pause always-on' temporarily suspends it."],
+"CONTROL.plug1_hold":["plugs","Plug 1 manual control","Take this plug out of automatic control.","Automatic: rules decide. Hold ON / Hold OFF: the plug is switched immediately and then NO automatic rule touches it until set back to Automatic. Persists across restarts. Warning: holding the charger plug OFF stops automatic charging; you will be alerted if the battery becomes critical."],
+"CONTROL.plug2_hold":["plugs","Plug 2 manual control","Take this plug out of automatic control.","Automatic: rules (including always-on) decide. Hold ON / Hold OFF: plug 2 is switched immediately and then left alone by every automatic rule until set back to Automatic. Persists across restarts."],
+"DAEMON.polling_interval_seconds":["monitoring","Polling interval (s)","How often the battery and plugs are read.","Seconds between readings (battery always; plugs unless they have their own interval). Shorter = smoother graphs and faster reactions, longer = less disk use. Also the time resolution of stored history. Default 30."],
+"DAEMON.flush_interval_minutes":["monitoring","Save to disk every (min)","How often buffered data is forced to disk.","Data is written continuously; this forces a full flush so that a power cut or crash loses at most this many minutes. 0 = flush every cycle."],
+"DAEMON.status_log_interval_minutes":["monitoring","Status line in log every (min)","Periodic summary line in daemon.log.","How often a one-line status summary (battery, plugs) is written to the log file. 0 = never."],
+"DAEMON.low_disk_space_mb":["monitoring","Low disk space alert (MB)","Warn when the drive holding the logs is nearly full.","Raises an alert (tray notification + log code BT-S404) when the drive that holds the log folder has less free space than this many megabytes, so recording never silently stops. 0 = no check. Checked every 10 minutes."],
+"DAEMON.log_level":["monitoring","Log detail","info = normal, debug = verbose.","Debug adds very detailed lines (network messages, decisions) to daemon.log. Use only while troubleshooting; the log grows faster. Secrets are never logged at any level."],
+"DAEMON.plug_poll_budget_ms":["monitoring","Plug read time budget (ms)","Max time spent per cycle talking to plugs.","Upper bound for plug communication per cycle so a dead plug cannot slow everything down. Raise it only if plugs are on a slow Wi-Fi."],
+"NETWORK.wait_for_lan":["network","Wait for the network at start","Hold plug traffic until the LAN is ready.","After boot or wake the Wi-Fi card may take a minute. ON: the service does not contact plugs until the local network is confirmed (internet not required), avoiding false 'plug offline' alerts."],
+"NETWORK.max_wait_seconds":["network","Maximum wait (s)","Give up waiting after this long.","If the network is still not confirmed after this many seconds the service proceeds anyway and reports the problem."],
+"NETWORK.auto_repair":["network","Auto-repair Wi-Fi","Try to restart a stuck Wi-Fi adapter.","If the adapter has no connection after the wait, the service tries standard Windows repairs (re-enable adapter, renew address). Needs the service rights; harmless otherwise."],
+"NETWORK.plug_rescue":["network","Find plugs that changed address","Scan the local subnet when a plug stays unreachable.","If a plug is unreachable for a minute or two (for example the Wi-Fi repeater started handing out different addresses), the service looks for it on the laptop's own network, recognising it by its device id and key, and uses its new address until the configured one works again. config.ini is not changed."],
+"NETWORK.rescue_alias":["network","Temporary extra address","Reach plugs left on the old subnet.","If the laptop is on a different subnet than the plugs, add a temporary secondary IP address on the Wi-Fi/Ethernet adapter inside the plugs' subnet. It is never used for internet traffic and is removed automatically when no longer needed."],
+"BACKFILL.enabled":["data","Backfill missing plug history","Find holes in the plug records and fill them from the cloud.","After a network outage the plug records have holes. When on, the service lists them and accepts history files that the tray fetcher drops into the backfill_inbox folder, merging them without duplicates."],
+"BACKFILL.min_gap_seconds":["data","Smallest gap to backfill (s)","A hole longer than this counts as a gap.","Plug records normally arrive every 30-60 s. A hole between two real records longer than this many seconds is treated as missing history."],
+"BACKFILL.max_age_days":["data","Backfill look-back (days)","How far back gaps are tracked.","Cloud history is not kept for ever, so only gaps newer than this are tracked and fetched."],
+"BACKFILL.auto_fetch":["data","Fetch missing history automatically","The tray applet starts the fetch by itself.","Needs your saved Tuya credentials file. When off, use the tray menu item Fetch missing plug history now."],
+"VISUALIZER.live_updates":["dashboard","Live updates","Auto-refresh counters and graphs.","ON: this page re-reads the live data every few seconds and updates counters and graphs by itself. OFF: the page shows a snapshot and only updates when you press Refresh (saves a little CPU/disk). The service keeps recording either way."],
+"VISUALIZER.live_interval_seconds":["dashboard","Live refresh every (s)","How often the page refreshes.","Seconds between automatic refreshes. The service writes new data once per polling cycle, so values below the polling interval show no extra change."],
+"VISUALIZER.theme":["dashboard","Appearance","auto follows Windows.","auto = follow the Windows light/dark setting; dark or light = fixed. The Theme button in the top bar overrides this on this browser."],
+"VISUALIZER.default_range":["dashboard","Default period","Time range chips start on.","The preselected period for history charts when you have not chosen one yet."],
+"VISUALIZER.currency_symbol":["dashboard","Currency symbol","Shown before costs.","Up to 4 characters, e.g. ₹, $, €."],
+"VISUALIZER.cost_per_kwh":["dashboard","Electricity price (per kWh)","Used for cost estimates.","Price of one kilowatt-hour in your currency. Costs on the Energy and Plugs tabs are energy × this price. Find it on your electricity bill."],
+"VISUALIZER.auto_launch_browser":["dashboard","Open dashboard automatically","Open in the browser when generated.","ON: the 'dashboard' command and the tray menu open the page in your browser immediately. OFF: the file is only created."],
+"ARCHIVAL.auto_archive":["archive","Archive old months automatically","Compress months older than a quarter.","ON: the service periodically compresses old monthly data files into the archive folder (7-Zip or .tar.xz). Nothing is ever deleted unless 'delete_after_archive' is turned on in config.ini by hand."],
+"TRAY.low_threshold":["taskbar","Low-battery colour at (%)","Icon turns red at/below this.","Battery percentage at or below which the taskbar number is drawn in the low colour."],
+"TRAY.notify_low":["taskbar","Low-battery notifications at (%)","Comma-separated levels, e.g. 20,10,5.","A Windows notification appears when the battery falls to each listed level while on battery (once per level per discharge). Leave empty for none."],
+"TRAY.notify_full":["taskbar","Notify when charged to (%)","0 = off.","A notification when charging reaches this level (50–100). 0 disables."],
+"TRAY.notify_power_change":["taskbar","Charger plug / unplug notifications","Notify when AC connects or disconnects.","Shows a notification each time the charger is connected or disconnected (including when the smart plug switches it)."],
+"TRAY.notify_alerts":["taskbar","Show service alerts","Pop-ups for service problems.","Show the service's alerts (plug unreachable, emergency charging, flapping plug…) as notifications."],
+"TRAY.tooltip_plugs":["taskbar","Plugs in the icon tooltip","Add plug states to the hover text.","Hovering the taskbar icon also lists each plug's state and power."],
+"TRAY.tooltip_rate":["taskbar","Rate in the icon tooltip","Add the mAh rate to the hover text.","Hovering the taskbar icon shows the charge/discharge rate in mAh per hour and the time remaining."],
+"TRAY.font":["taskbar","Icon font","Font of the battery number.","Name of an installed font for the number in the taskbar icon, e.g. Segoe UI (matches the Windows clock), Times New Roman, Georgia, Bahnschrift. Unknown names fall back to Segoe UI."],
+"TRAY.font_bold":["taskbar","Bold digits","Heavier number, easier to read at 16 px.","Draw the number in bold. Recommended at normal DPI; thin fonts may look better regular on very high-DPI screens."],
+"TRAY.charging_color":["taskbar","Charging colour","Number colour while charging.","Colour of the taskbar number while the battery is charging."],
+"TRAY.discharging_color":["taskbar","Discharging colour","Number colour on battery.","Colour of the number on battery. White suits a dark taskbar; choose black for a light taskbar."],
+"TRAY.low_color":["taskbar","Low-battery colour","Number colour when low.","Colour of the number at or below the low-battery level."]};
+let sgroup=store.get("sgroup")||"charging";
+function curVal(k){
+ if(k.startsWith("TRAY."))return tray&&tray.settings&&tray.settings[k]!=null?tray.settings[k]:SBY[k].def;
+ if(k.startsWith("CONTROL.")){const n=+k.charAt(12);const pl=live&&live.plugs&&live.plugs.find(x=>x.index===n);return pl?(pl.hold||"auto"):"auto"}
+ const S=SRC();return S[k]!=null?S[k]:SBY[k].def}
+function normVal(s,v){v=String(v).trim();switch(s.kind){case"bool":return/^(1|true|yes|on)$/i.test(v)?"true":"false";case"int":case"intzero":return String(parseInt(v,10));case"float":return String(Math.round(parseFloat(v)*10000)/10000);case"color":return"#"+v.replace("#","").toUpperCase();case"intlist":return v.split(",").map(x=>x.trim()).filter(Boolean).map(Number).filter((x,i,a)=>a.indexOf(x)===i).sort((a,b)=>b-a).join(",");default:return v}}
+function validate(s,v){v=String(v).trim();
+ switch(s.kind){case"int":case"intzero":{if(!/^-?\d+$/.test(v))return"whole number required";const n=+v;if(s.kind==="intzero"&&n===0)return"";if(n<s.min||n>s.max)return"allowed: "+(s.kind==="intzero"?"0 or ":"")+s.min+" – "+s.max;return""}
+ case"float":{const n=parseFloat(v);if(!isFinite(n)||!/^-?\d*\.?\d+$/.test(v))return"number required";return n<s.min||n>s.max?"allowed: "+s.min+" – "+s.max:""}
+ case"text":return!v?"must not be empty":v.length>s.maxlen?"at most "+s.maxlen+" characters":"";
+ case"color":return/^#?[0-9a-f]{6}$/i.test(v)?"":"use a colour like #22C55E";
+ case"intlist":{const p=v.split(",").map(x=>x.trim()).filter(Boolean);for(const x of p){if(!/^\d+$/.test(x)||+x<s.min||+x>s.max)return"each value "+s.min+" – "+s.max}return p.length>s.maxcount?"at most "+s.maxcount+" values":""}
+ case"enum":return s.opts.includes(v)?"":"choose one of the options";default:return""}}
+BUILD.alerts=function(){$("#p-alerts").innerHTML='<div class="card"><h3>Alert history <i id="al-n"></i></h3><div id="al-list"></div><p class="note">Alerts are also shown as Windows notifications (Settings → Taskbar applet). This list keeps the latest 100.</p></div>';REFRESH.alerts()};
+REFRESH.alerts=function(){const A=(live&&live.alerts)||[];$("#al-n").textContent=A.length?"· "+A.length:"";
+ setHTML($("#al-list"),A.length?'<table><thead><tr><th>Time</th><th>Level</th><th>Alert</th></tr></thead><tbody>'+A.map(a=>'<tr><td style="white-space:nowrap">'+esc(fmt(a.ts))+'</td><td>'+(a.sev==="crit"?"🔴 critical":a.sev==="info"?"ℹ info":"🟠 warning")+'</td><td><b>'+esc(a.title)+'</b><br><span class="note">'+esc(a.msg).replace(/\n/g,"<br>")+'</span></td></tr>').join("")+'</tbody></table>':'<p class="note">'+(live?"No alerts recorded. That is good news.":"Waiting for live data…")+'</p>')};
+BUILD.settings=function(){
+ const p=$("#p-settings");p.innerHTML='<div class="wrap"><div class="setwrap"><div class="snav" id="snav"></div><div id="sbody"></div></div><div class="note" style="margin-top:18px">Settings that identify your plugs (IP address, device ID, local key) and file locations are deliberately not editable here: change them in <code>config.ini</code> or with the menu script. See <code>paths</code> in the README for folder options.</div><h2 class="t">Service control</h2><div class="card"><div class="row"><b'+tipA("Restarting the monitoring service re-reads everything and re-applies manual holds. Your settings, history and holds are kept.")+'>Restart the monitoring service</b><span class="note">A web page cannot restart a Windows service. Right-click the taskbar battery icon → <b>Restart monitoring service</b>, or run <code>battery_telemetry restart</code>.</span></div></div></div>';
+ $("#snav").innerHTML=GROUPS.map(g=>'<button data-g="'+g[0]+'"'+tipA(g[2])+'>'+g[1]+'</button>').join("");
+ $("#snav").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;sgroup=b.dataset.g;store.set("sgroup",sgroup);renderSettings()});
+ renderSettings()};
+function ctlHTML(s,v,k){
+ const id='id="s_'+k.replace(/\W/g,"_")+'" data-k="'+esc(k)+'"';
+ switch(s.kind){
+ case"bool":return'<label class="sw"><input type="checkbox" '+id+(normVal(s,v)==="true"?" checked":"")+'><i></i></label>';
+ case"enum":if(k.startsWith("CONTROL."))return'<div class="seg" '+id+'>'+HOLDS.map(h=>'<button type="button" data-v="'+h[0]+'" class="'+(v===h[0]?"on":"")+'"'+tipA(h[2])+'>'+h[1]+'</button>').join("")+'</div>';
+  return'<select class="f" '+id+'>'+s.opts.map(o=>'<option'+(o===v?" selected":"")+'>'+esc(o)+'</option>').join("")+'</select>';
+ case"color":return'<input type="color" '+id+' value="'+esc(String(v).toLowerCase())+'"><input type="text" class="f" style="width:96px" data-c="'+esc(k)+'" value="'+esc(v)+'">';
+ case"int":case"intzero":case"float":return'<input type="number" class="f" '+id+' value="'+esc(v)+'" min="'+s.min+'" max="'+s.max+'" step="'+(s.kind==="float"?"0.01":"1")+'">';
+ default:return'<input type="text" class="f" '+id+' value="'+esc(v)+'">'}}
+function renderSettings(){
+ $$("#snav button").forEach(b=>b.classList.toggle("on",b.dataset.g===sgroup));
+ const keys=SCHEMA.map(s=>s.key).filter(k=>TXT[k]&&TXT[k][0]===sgroup),g=GROUPS.find(x=>x[0]===sgroup);
+ $("#sbody").innerHTML='<div class="card"><h3>'+g[1]+'</h3><div class="note" style="margin:-4px 0 6px">'+g[2]+'</div>'+keys.map(k=>{const s=SBY[k],t=TXT[k],v=k in pend?pend[k]:curVal(k);
+  return'<div class="srow'+(k in pend?" chg":"")+'" data-row="'+esc(k)+'"><div class="l"><b'+tipA(t[3])+'>'+esc(t[1])+'<span class="info">i</span></b><small>'+esc(t[2])+'</small></div><div class="ctl"'+tipA(t[3]+"\n\nCurrent: "+curVal(k)+" · default: "+s.def+(s.kind==="int"||s.kind==="float"?" · allowed: "+s.min+" – "+s.max:""))+'>'+ctlHTML(s,v,k)+'</div><div class="err" id="e_'+k.replace(/\W/g,"_")+'"></div></div>'}).join("")+'<div class="row" style="margin-top:12px"><button class="btn sm" id="s-defaults"'+tipA("Put every setting on this page back to its built-in default value (not applied until you press Apply).")+'>Reset this page to defaults</button></div></div>';
+ $("#sbody").insertAdjacentHTML("beforeend",'<div class="card" style="margin-top:12px"><h3>Fixed in config.ini <i>not changeable from this page, on purpose</i></h3><div class="note">These can break the connection to your plugs or move your data, so they are only edited in <code>config.ini</code> (or with the control menu) — never through a web link:</div><table><tr><td'+tipA("IP address, device id, local key and protocol version of each plug. Keys are secret and are never shown or logged.")+'>Plug addresses, device ids, local keys, protocol</td><td>[SMART_PLUG_1] / [SMART_PLUG_2]</td></tr><tr><td'+tipA("Where logs, archives and exports are stored.")+'>Folders</td><td>log_directory, archive_directory, export_directory<br><span class="note">Logs now: '+esc(BOOT.logDir||"")+'</span></td></tr><tr><td'+tipA("Archiving tool path and whether originals are removed after archiving.")+'>Archiving</td><td>seven_zip_path, delete_after_archive</td></tr></table><div class="row" style="margin-top:10px;gap:8px"><button class="btn sm" id="fx-cfg"'+tipA("Open config.ini in Notepad. The service applies a saved change within about 1-2 seconds, exactly like a change made here.")+'>Edit config.ini</button><button class="btn sm" id="fx-menu"'+tipA("Open the control menu as administrator (Windows asks for permission).")+'>Open control menu (administrator)</button></div></div>');
+ $("#fx-cfg").onclick=()=>actionLink("config");$("#fx-menu").onclick=()=>actionLink("menu");
+ $("#s-defaults").onclick=()=>{keys.forEach(k=>edit(k,SBY[k].def));renderSettings()}}
+function edit(k,v){const s=SBY[k],e=validate(s,v);const er=$("#e_"+k.replace(/\W/g,"_")),el=$('[data-k="'+k+'"]');if(er)er.textContent=e;if(el)el.classList.toggle("bad-v",!!e);
+ const nv=e?String(v):normVal(s,v);if(!e&&nv===normVal(s,curVal(k)))delete pend[k];else pend[k]=nv;const row=$('[data-row="'+k+'"]');if(row)row.classList.toggle("chg",k in pend);bar()}
+function bar(){const n=Object.keys(pend).length,bad=Object.keys(pend).some(k=>validate(SBY[k],pend[k]));$("#applymsg").textContent=n+" unsaved change"+(n===1?"":"s")+(bad?" — fix the highlighted values":"");$("#applybtn").disabled=bad;$("#applybar").classList.toggle("show",tab==="settings"&&n>0)}
+document.addEventListener("input",e=>{const t=e.target;if(t.dataset&&t.dataset.c){const k=t.dataset.c;const c=$('[data-k="'+k+'"]');if(/^#?[0-9a-f]{6}$/i.test(t.value)){c.value="#"+t.value.replace("#","");}edit(k,t.value);return}
+ if(!t.dataset||!t.dataset.k||tab!=="settings")return;const k=t.dataset.k,s=SBY[k];if(!s)return;edit(k,s.kind==="bool"?(t.checked?"true":"false"):t.value);
+ if(s.kind==="color"){const tx=$('[data-c="'+k+'"]');if(tx)tx.value=t.value.toUpperCase()}});
+document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest(".seg[data-k] button");if(!b||tab!=="settings")return;const k=b.parentNode.dataset.k;edit(k,b.dataset.v);$$("button",b.parentNode).forEach(x=>x.classList.toggle("on",x===b))});
+$("#discard").onclick=()=>{pend={};if(built.settings)renderSettings();bar()};
+REFRESH.settings=function(){ // live data changed: refresh untouched rows only
+ if(document.activeElement&&document.activeElement.dataset&&document.activeElement.dataset.k)return;renderSettings();bar()};
+
+/* ───────── applying settings (batterytelemetry: link) ───────── */
+let applyId=0,applying=null;
+function toast(msg,kind,ms){const t=$("#toast");t.textContent=msg;t.className="toast "+(kind||"");t.style.display="block";clearTimeout(toast._t);toast._t=setTimeout(()=>t.style.display="none",ms||6000)}
+function buildUrl(sets,id){return"batterytelemetry://apply?n="+encodeURIComponent(live.nonce)+"&id="+id+sets.map(s=>"&s="+encodeURIComponent(s[0]+"="+s[1])).join("")}
+function sendSettings(sets,label){
+ if(!live||!live.nonce){toast("The monitoring service is not running (no live data), so changes cannot be applied. Start it from the taskbar menu → Restart monitoring service.","bad",9000);return}
+ const id=Date.now();applyId=id;const url=buildUrl(sets,id);
+ if(url.length>8000){toast("Too many changes at once — apply a few at a time.","bad");return}
+ applying={id,sets,label:label||"Settings",t:Date.now(),url};
+ const a=document.createElement("a");a.href=url;a.style.display="none";document.body.appendChild(a);a.click();a.remove();
+ toast("Sending "+(label||"settings")+"…\nIf Windows asks to open “Battery Telemetry”, choose Open (tick “always allow”).","",12000);
+ let n=0;const poll=setInterval(async()=>{n++;await pull();if(!applying||n>12)clearInterval(poll)},2000)}
+function checkApplyResult(){
+ if(!applying)return;const a=applying;
+ if(live&&live.apply&&live.apply.id===a.id){applying=null;if(live.apply.ok){toast("✔ "+a.label+" applied.","ok");pend={};if(built.settings&&tab==="settings"){renderSettings();bar()}}else toast("✘ Not applied:\n"+(live.apply.errors||[]).join("\n"),"bad",12000);return}
+ const same=a.sets.every(s=>{const k=s[0],sch=SBY[k];return sch&&normVal(sch,curVal(k))===normVal(sch,s[1])});
+ if(same&&live&&Date.now()-a.t>1500){applying=null;toast("✔ "+a.label+" applied.","ok");pend={};if(built.settings&&tab==="settings"){renderSettings();bar()}return}
+ if(Date.now()-a.t>26000){applying=null;const cmd='"'+BOOT.exeDir+'\\battery_tray.exe" --apply "'+a.url+'" --data "'+BOOT.logDir+'"';
+  const t=$("#toast");t.className="toast bad";t.style.display="block";t.innerHTML="";const h=document.createElement("div");h.textContent="No confirmation received within 26 s. The service normally confirms within 2–3 s, so most likely the browser prompt “Open Battery Tray?” was dismissed or blocked (tick “Always allow … to open links of this type”, then press Apply again), or the service is not running (see the pill at the top). If a Windows message box appeared, it names the reason. You can also apply the same change manually: open a Command Prompt and paste:";t.appendChild(h);const pre=document.createElement("pre");pre.className="cmd";pre.textContent=cmd;t.appendChild(pre);setTimeout(()=>t.style.display="none",60000)}}
+$("#applybtn").onclick=()=>{const sets=Object.keys(pend).map(k=>[k,pend[k]]);if(sets.length)sendSettings(sets,sets.length+" setting"+(sets.length===1?"":"s"))};
+
+/* ───────── automatic tooltips for generated table headings and badges ───────── */
+const TH_TIP={"Time":"When it happened (your local time).","Changed to":"The state the relay changed to at that moment.","Day":"Calendar day (your local time).","Cost":"Energy that day × your electricity price (Settings → Dashboard). Uses the larger of the measured and cloud figure.","Event":"Kind of event (Tuya data-point code), e.g. switch_1 = relay, cur_power = power reading.","Value":"Value reported with the event.","Metric":"Statistic name as reported by the Smart Life cloud."};
+const BADGE_TIP={"ON":"The relay is closed: the plug is delivering power.","OFF":"The relay is open: the plug is not delivering power.","checking…":"The service has not polled this plug yet (it just started or is waiting for the network). This is not the same as offline.","unreachable":"The plug did not answer the last check (Wi-Fi, power or wrong address). Retried automatically."};
+function decorate(){$$("th:not([data-tip])").forEach(t=>{const x=t.textContent.trim();t.setAttribute("data-tip",TH_TIP[x]||"Column: "+x)});
+ $$(".badge:not([data-tip])").forEach(b=>{const x=b.textContent.trim();b.setAttribute("data-tip",BADGE_TIP[x]||x)})}
+let decQ=0;new MutationObserver(()=>{if(!decQ)decQ=requestAnimationFrame(()=>{decQ=0;decorate()})}).observe(document.body,{childList:true,subtree:true});
+
+/* ───────── guide overlay, wheel switch, keyboard shortcuts ───────── */
+$("#helpc").innerHTML='<h3 style="font-size:16px">Quick guide</h3><p class="note">Everything on this page has a hover explanation: rest the pointer on any button, number, chart, heading or setting.</p>'+
+ '<h2 class="t" style="margin-top:14px">Reading a graph</h2><table><tr><td><b>Hover</b></td><td>Exact values at that moment appear in the legend chips, a floating box and the table under the graph. The nearest line is marked ►.</td></tr>'+
+ '<tr><td><b>Click</b></td><td>Pins point <b>A</b> (a locked tooltip card stays on the graph). Click again to pin <b>B</b>: the table shows both and the difference B − A, and how much time lies between them. A third click starts over. <kbd>Esc</kbd> clears.</td></tr>'+
+ '<tr><td><b>Zoom</b></td><td>Mouse wheel (see the “Wheel” button), the + / − buttons, or <kbd>Shift</kbd>+drag to zoom into a box. The time axis gains detail as you zoom (down to seconds).</td></tr>'+
+ '<tr><td><b>Scroll</b></td><td>Drag the graph sideways, use ◀ ▶, <kbd>Shift</kbd>+wheel, or the arrow keys when the graph has focus.</td></tr>'+
+ '<tr><td><b>Reset</b></td><td>Double-click the graph or press <b>Reset</b>. Graphs in the same group (Explorer, live graphs) zoom together.</td></tr>'+
+ '<tr><td><b>Legend</b></td><td>Click a chip to hide/show a line; double-click to show only that line. The chip shows the current value and the minimum … maximum of what is visible. Your choice is remembered.</td></tr>'+
+ '<tr><td><b>Fit Y</b></td><td>Rescale the vertical axis to the visible data (on by default) or keep one scale for the whole period.</td></tr>'+
+ '<tr><td><b>PNG / CSV</b></td><td>Save the graph as a picture, or the visible values as a spreadsheet file.</td></tr></table>'+
+ '<h2 class="t">Keyboard</h2><table><tr><td><kbd>1</kbd>…<kbd>7</kbd></td><td>Switch tab (Overview … Settings)</td></tr><tr><td><kbd>R</kbd></td><td>Refresh live data now</td></tr><tr><td><kbd>T</kbd></td><td>Change theme</td></tr><tr><td><kbd>W</kbd></td><td>Toggle mouse-wheel zoom</td></tr><tr><td><kbd>?</kbd></td><td>This guide</td></tr><tr><td><kbd>Esc</kbd></td><td>Close this guide / clear pinned points</td></tr></table>'+
+ '<h2 class="t">Colours and marks</h2><p class="note">Green dashed line = plug switched ON · red dashed line = switched OFF · reddish band = plug unreachable · ▲ amber badge “HELD” = manual plug control is active (automatic rules ignore that plug).</p><div class="row"><button class="btn pri sm" id="helpclose" data-tip="Close the guide.">Close</button></div>';
+const helpOpen=v=>$("#help").classList.toggle("on",v===undefined?!$("#help").classList.contains("on"):v);
+$("#helpbtn").onclick=()=>helpOpen();$("#helpclose").onclick=()=>helpOpen(false);$("#help").addEventListener("click",e=>{if(e.target.id==="help")helpOpen(false)});
+function wheelLabel(){$("#wheelbtn").textContent="Wheel: "+(wheelZoom?"zoom":"scroll page")}
+$("#wheelbtn").onclick=()=>{wheelZoom=!wheelZoom;store.set("wheelzoom",wheelZoom?"1":"0");wheelLabel()};wheelLabel();
+document.addEventListener("keydown",e=>{const tg=e.target.tagName;if(/INPUT|SELECT|TEXTAREA/.test(tg)||e.ctrlKey||e.metaKey||e.altKey)return;const k=e.key;
+ if(k==="Escape")helpOpen(false);else if(k==="?"||(k==="h"&&tg!=="CANVAS"))helpOpen();else if(/^[1-8]$/.test(k))setTab(TABS[+k-1][0]);else if(k==="r"||k==="R")pull();else if(k==="t"||k==="T")$("#themebtn").click();else if(k==="w"||k==="W")$("#wheelbtn").click()});
+
+/* ───────── start ───────── */
+applyTheme();
+window.__bt={setTab,pull,sendSettings,get state(){return{tab,live,tray,pend,liveErr}},TXT,SCHEMA,onLiveData:(o,t)=>{live=o;tray=t||tray;liveErr=false;liveTs=o.ts||0;onLive()}};
+const hh=(location.hash||"").slice(1);const first=TABS.some(x=>x[0]===hh)?hh:(BOOT.tab||"overview");
+setTab(first);pull().then(()=>{schedule()});
+})();
+</script></body></html>

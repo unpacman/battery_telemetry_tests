@@ -1,0 +1,8 @@
+target/
+dist/
+out/
+testdata/
+*.log
+/secrets/
+config.local.ini
+_Conversation_Archive/
