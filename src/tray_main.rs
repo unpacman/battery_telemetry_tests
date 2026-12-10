@@ -253,6 +253,11 @@ charging_color = {:06X}\r\ndischarging_color = {:06X}\r\nlow_color = {:06X}\r\n"
             if let Some(s) = st {
                 plug_lines = s.plugs.iter().collect();
                 if s.keep_on_paused_until > now { extra = "Always-on paused".into(); }
+                // v2.4: say so when the Always-On Socket needs attention (the plug lines only show ON/OFF/offline)
+                if let Some(p) = s.plugs.iter().find(|p| p.keep_on && matches!(p.always_on.as_str(), "unreachable" | "restoring")) {
+                    let what = if p.always_on == "unreachable" { "unreachable, retrying" } else { "being switched back ON" };
+                    extra = if extra.is_empty() { format!("⚠ {}: {what}", p.name) } else { format!("{extra} · ⚠ {}: {what}", p.name) };
+                }
             }
         }
         let rate = if cfg.tooltip_rate && pct <= 100 { rate_line(&detail, true) } else { None };
@@ -359,6 +364,17 @@ charging_color = {:06X}\r\ndischarging_color = {:06X}\r\nlow_color = {:06X}\r\n"
             // very long names still fit
             s.plugs[0].name = "A very long plug name here".into(); s.plugs[1] = PlugStatus { index: 2, name: "Another really long plug name".into(), online: true, checked: true, relay: Some(true), power_w: Some(1234.5), ..Default::default() };
             assert!(build_view(&c, 60, true, true, None, Some(&s), 1010).tooltip.encode_utf16().count() <= 125);
+        }
+        #[test]
+        fn tooltip_flags_always_on_socket_trouble() {
+            let mut s = Status::default();
+            s.ts = 1000;
+            s.plugs = vec![PlugStatus { index: 1, name: "Charger".into(), online: true, checked: true, relay: Some(true), ..Default::default() },
+                           PlugStatus { index: 2, name: "Always-On Socket".into(), online: false, checked: true, keep_on: true, always_on: "unreachable".into(), ..Default::default() }];
+            let v = build_view(&TrayCfg::default(), 60, true, true, None, Some(&s), 1010);
+            assert!(v.tooltip.contains("unreachable, retrying") && v.tooltip.encode_utf16().count() <= 125, "{}", v.tooltip);
+            s.plugs[1].always_on = "on".into(); s.plugs[1].online = true; s.plugs[1].relay = Some(true);
+            assert!(!build_view(&TrayCfg::default(), 60, true, true, None, Some(&s), 1010).tooltip.contains("⚠"), "quiet when protected");
         }
         #[test]
         fn tooltip_fits_and_flags_dead_daemon() {
