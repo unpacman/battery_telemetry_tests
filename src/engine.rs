@@ -281,7 +281,7 @@ pub fn start(mut cfg: Config, mode: &'static str) -> Result<(Arc<Shared>, Sender
     crate::logger::start_async();
     let live = crate::live::Live::new(now_unix() as u64);
     let (nonce, ui, requests) = (live.nonce.clone(), live.ui.clone(), live.requests());
-    let disk = Disk::start(DiskCtx { storage, live, last_status_pub: None, last_gap_scan: None, known_gaps: 0, last_disk_check: None, last_disk_alert: None })?;
+    let disk = Disk::start(DiskCtx { storage, live, last_status_pub: None, last_gap_scan: None, known_gaps: usize::MAX, last_disk_check: None, last_disk_alert: None })?;
     crate::workers::spawn_ctl(sh.clone(), tx.clone(), requests, cfg_path, Arc::new(AtomicBool::new(false)))?;
     let engine = Engine {
         sh: sh.clone(),
@@ -1413,7 +1413,13 @@ impl DiskCtx {
         let now = now_unix();
         let gaps = crate::backfill::refresh(&cfg.log_dir, now, cfg.backfill.max_age_days, cfg.backfill.min_gap_secs);
         let open: Vec<&crate::backfill::Gap> = gaps.iter().filter(|g| g.tries < crate::backfill::MAX_TRIES).collect();
-        if open.len() > self.known_gaps {
+        // v2.4: the first scan after a (re)start is the baseline - known gaps were already announced before; only gaps that
+        // appear while running raise an alert (2.3 re-announced ~260 old gaps after every restart: Alerts-tab noise).
+        let first = self.known_gaps == usize::MAX;
+        if first {
+            let secs: u32 = open.iter().map(|g| g.to - g.from).sum();
+            if !open.is_empty() { log_info!("[BT-B600] {} gap(s) in the plug history ({} min in total) - filled automatically when the tray fetcher can reach the Tuya cloud", open.len(), secs / 60); }
+        } else if open.len() > self.known_gaps {
             let secs: u32 = open.iter().map(|g| g.to - g.from).sum();
             log_info!("[BT-B600] {} gap(s) in the plug history ({} min in total) - they are filled automatically when the tray fetcher can reach the Tuya cloud (tray menu: Fetch missing plug history now)", open.len(), secs / 60);
             status::push_alert(&cfg.log_dir, "info", "Battery Telemetry — plug history has gaps",
