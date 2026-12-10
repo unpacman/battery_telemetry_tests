@@ -40,11 +40,33 @@ Two defects were found in the real `daemon.log` of the installed 2.3.0, and the 
 * When the battery crosses a threshold between charger polls the charger is **polled immediately** (≈ 1 s) and decided on
   that fresh reading; the watchdog (BT-C209) waits 15 s for this before acting. Removes the false alarm; the safety net stays.
 
+### Dashboard Apply (settings from the dashboard) — fixed
+* Your `daemon.log` shows that no dashboard Apply had ever reached the service. Causes addressed: a per-user association of
+  the `batterytelemetry:` link type (an old "Open with" choice) sent links to **battery_telemetry.exe**, which did not
+  understand them; and the tray refused the `batterytelemetry://apply/?…` form some browsers produce.
+  Now: links are parsed in every form browsers use; `battery_telemetry.exe` forwards a link it receives to the tray handler;
+  `Update.cmd` (and the menu's Install) remove stale per-user associations (exported to the backup first); every link leaves
+  a one-line record in `logs\control\apply_last.txt`. Verified on Windows: a link opened through the Windows shell changes
+  `config.ini` and the service confirms it.
+
 ### Dashboard, tray, menu
 * **System-health strip** at the top of *Overview*: service, network, charging intent (with the effective threshold and
   gauge margin), Always-On state, log drive. Colour + words, every item explained on hover, `aria-live` for screen readers.
 * Plug cards show the Always-On state. Chart toolbars: the eight export buttons are grouped in one **Export ▾** menu
   (keyboard and screen-reader friendly). Reduced-motion preference honoured.
+* **Charts:** a time scrollbar under every chart (drag to pan, drag an end to zoom, click beside it to page) and a value
+  scrollbar after a vertical zoom (**Alt+wheel**). Wheel and touchpad input is normalised (one notch ≈ 15 %, touchpads
+  proportional instead of racing), **Ctrl+wheel** is 4× finer, and the header selector offers zoom fine / normal / fast or
+  page scrolling. PageUp/PageDown page through time. Double-click resets time and value zoom.
+* **Explorer** (stacked): Battery → Laptop Charger (power, then voltage/current) → Always-On Socket; each chart marks only
+  its own plug's switches and outages (the battery chart shows the charger's).
+* **History pages** say when their data ends and offer **Update history** (the tray rebuilds the page; it reloads itself).
+* **Energy:** bars of the different series stand side by side instead of hiding each other; the misleading colour key was removed.
+* **Overview:** tiles the battery cannot fill (e.g. charge cycles) are hidden; the old Automation line is replaced by the health strip.
+* **Alerts:** repeated alerts are grouped with a count (your 100 entries → 15 distinct), level filter and search. The
+  service no longer re-announces old history gaps after every restart.
+* **Lighter on the disk:** the page reads the 0.4 KB `live_now.js` every 5 s and the 60 KB `live.js` only when the service
+  wrote a new cycle — about 1 GB/day fewer reads while a dashboard tab is open.
 * Tray: the tooltip warns when the Always-On Socket is unreachable or being restored; the plug's menu entry shows its state.
 * Menu *Update* / *Roll back* now use the release updater (one update path).
 
