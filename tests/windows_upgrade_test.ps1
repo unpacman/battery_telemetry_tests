@@ -161,8 +161,9 @@ try {
   $u2 = "batterytelemetry://apply?n=$(Nonce)&id=$([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())&s=SMART_CHARGING_AUTOMATION.turn_off_above%3D75"
   $al = Join-Path $Logs 'control\apply_last.txt'
   Write-Host ('  apply_last after link 1: ' + ((Get-Content $al -Raw -ErrorAction SilentlyContinue) -replace "`r?`n", ' | '))
-  $p = Start-Process -FilePath (Join-Path $Inst 'battery_telemetry.exe') -ArgumentList ('"' + $u2 + '"') -PassThru -Wait
-  Write-Host "  forwarder exit code: $($p.ExitCode)"
+  $env:BT_NO_DIALOGS = '1'   # a refused link must not leave a dialog waiting for a click on an unattended runner
+  $p = Start-Process -FilePath (Join-Path $Inst 'battery_telemetry.exe') -ArgumentList ('"' + $u2 + '"') -PassThru
+  if (-not $p.WaitForExit(20000)) { Write-Host '  forwarder did not exit within 20 s'; Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } else { Write-Host "  forwarder exit code: $($p.ExitCode)" }
   $ok2 = WaitFor { CfgHas '(?m)^turn_off_above\s*=\s*75' } 30
   Write-Host ('  apply_last after link 2: ' + ((Get-Content $al -Raw -ErrorAction SilentlyContinue) -replace "`r?`n", ' | '))
   Get-Process battery_tray -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  tray process still running: pid $($_.Id) $($_.Path)" }

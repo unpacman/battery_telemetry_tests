@@ -540,7 +540,7 @@ let lastFull=0,lastTray=0,fullTs=0;
 function pull(full){if(pulling)return pulling;pulling=(async()=>{try{
  delete window.BT_NOW;const nowUrl=BOOT.liveUrl.replace(/live\.js$/,"live_now.js");
  const okNow=await loadScript(nowUrl),N2=okNow?window.BT_NOW:null;
- const need=full||!live||!N2||N2.nonce!==live.nonce||(N2.ts-fullTs)>=Math.max(5,(live.poll_secs||30)-2)||Date.now()-lastFull>120000;
+ const need=full||!live||!N2||N2.nonce!==live.nonce||(N2.cycle!=null?N2.cycle>fullTs:(N2.ts-fullTs)>=Math.max(5,(live.poll_secs||30)-2))||Date.now()-lastFull>120000;
  if(need){delete window.BT_LIVE;const jobs=[loadScript(BOOT.liveUrl)];const tr=Date.now()-lastTray>60000||full;if(tr){delete window.BT_TRAY;jobs.push(loadScript(BOOT.trayUrl))}
   const [a]=await Promise.all(jobs);lastFull=Date.now();if(tr){lastTray=Date.now();tray=window.BT_TRAY||tray}
   if(a&&window.BT_LIVE){live=window.BT_LIVE;fullTs=live.ts||0;liveErr=false}else liveErr=true}
