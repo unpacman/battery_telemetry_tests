@@ -426,18 +426,19 @@ fn show_menu() {
         AppendMenuW(m, MF_SEPARATOR, 0, std::ptr::null());
         // MANUAL SWITCH per plug: a held plug is ignored by smart charging, keep-on and every other automatic rule.
         let live = status::read(&data_dir);
-        let plugs: Vec<(u8, String, Option<bool>)> = match &live {
-            Some(s) if !s.plugs.is_empty() => s.plugs.iter().map(|p| (p.index, p.name.clone(), p.hold)).collect(),
-            _ => vec![(1, "Plug 1".into(), None), (2, "Plug 2".into(), None)],
+        let plugs: Vec<(u8, String, Option<bool>, String)> = match &live {
+            Some(s) if !s.plugs.is_empty() => s.plugs.iter().map(|p| (p.index, p.name.clone(), p.hold, if p.keep_on { p.always_on.clone() } else { String::new() })).collect(),
+            _ => vec![(1, "Plug 1".into(), None, String::new()), (2, "Plug 2".into(), None, String::new())],
         };
-        for (idx, name, hold) in plugs.iter().filter(|(i, _, _)| (1..=2).contains(i)) {
+        for (idx, name, hold, ao) in plugs.iter().filter(|(i, _, _, _)| (1..=2).contains(i)) {
             let sub = CreatePopupMenu();
             let base = ID_HOLD_BASE + (*idx as usize - 1) * 3;
             let radio = |b: bool| if b { MF_STRING | MF_CHECKED } else { MF_STRING };
             add(sub, radio(hold.is_none()), base, "Automatic (default)");
             add(sub, radio(*hold == Some(true)), base + 1, "Hold ON — keep it on, ignore all automatic rules");
             add(sub, radio(*hold == Some(false)), base + 2, "Hold OFF — keep it off, ignore all automatic rules");
-            let label = format!("{name} — {}", match hold { Some(true) => "HELD ON", Some(false) => "HELD OFF", None => "automatic" });
+            let ao_txt = match ao.as_str() { "on" => " · Always-On: protected", "restoring" => " · Always-On: restoring", "unreachable" => " · Always-On: unreachable, retrying", "paused" => " · Always-On: paused", _ => "" };
+            let label = format!("{name} — {}{ao_txt}", match hold { Some(true) => "HELD ON", Some(false) => "HELD OFF", None => "automatic" });
             let t = w(&label);
             AppendMenuW(m, MF_POPUP, sub as usize, t.as_ptr());
         }

@@ -171,7 +171,7 @@ set "RET=M_UPDATE"
 cls
 echo  UPDATE
 echo.
-echo   1  Update from a new battery_telemetry.exe [admin]
+echo   1  Update from a downloaded release folder ^(backup + automatic rollback^) [admin]
 echo   2  Roll back the last update [admin]
 echo.
 echo   0  Back
@@ -348,19 +348,29 @@ pause & goto BACK
 :ROLLBACK
 call :NEEDADMIN
 if errorlevel 1 goto BACK
-"%BT%" update --rollback --config "%CFG%"
+rem v2.4: one update path - the release updater (restores program files, config.ini, holds and tray settings)
+if exist "%~dp0Update-BatteryTelemetry.ps1" (
+  powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0Update-BatteryTelemetry.ps1" -Rollback
+) else (
+  "%BT%" update --rollback --config "%CFG%"
+)
 pause & goto BACK
 
 :UPDATE
 call :NEEDADMIN
 if errorlevel 1 goto BACK
 echo.
-echo Drag the NEW battery_telemetry.exe ^(or its folder^) onto this window, or type the path:
+echo Drag the UNZIPPED release folder ^(the one with Update.cmd^) onto this window, or type its path:
 set "SRC="
 set /p SRC="Path: "
 set "SRC=%SRC:"=%"
 if "%SRC%"=="" goto BACK
-"%BT%" update "%SRC%" --config "%CFG%"
+if exist "%SRC%\Update-BatteryTelemetry.ps1" (
+  powershell -NoProfile -ExecutionPolicy Bypass -File "%SRC%\Update-BatteryTelemetry.ps1"
+) else (
+  echo No Update-BatteryTelemetry.ps1 there - replacing only the program file ^(no config backup^).
+  "%BT%" update "%SRC%" --config "%CFG%"
+)
 pause & goto BACK
 
 rem ---- daily -------------------------------------------------------------------
