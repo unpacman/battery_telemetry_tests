@@ -118,6 +118,12 @@ fn main() {
     };
     apply_path_flags(&args);
     let flag = |f: &str| args.iter().any(|a| a == f);
+    // A dashboard link (`batterytelemetry:…`) handed to THIS program instead of the tray applet: Windows does that when the
+    // link type was once associated with battery_telemetry.exe (an "Open with" choice or an old registration).  Before
+    // v2.4 that ended in "unknown command" and the user saw an error; now the link is passed on to the real handler.
+    if let Some(link) = args.iter().find(|a| a.trim().trim_matches('"').to_ascii_lowercase().starts_with("batterytelemetry:")) {
+        std::process::exit(forward_link(link, &args));
+    }
     // `--version` / `--help` are flags, so the positional parser above drops them; without this they fell through to
     // the default command `run` and STARTED THE DAEMON instead of printing (found by the v2.4 Windows CI smoke test).
     let early = match args.first().map(|s| s.as_str()) { Some("--version") | Some("-V") => Some("version"), Some("--help") | Some("-h") => Some("help"), _ => None };
@@ -867,6 +873,24 @@ fn cmd_demo(args: &[String], pos: &[&String]) -> i32 {
     st.close();
     println!("Generated {days} days of demo data in {}", cfg.log_dir.display());
     0
+}
+
+/// Hand a `batterytelemetry:` link to `battery_tray.exe --apply <link> --data <log folder>` (the one handler).
+fn forward_link(link: &str, args: &[String]) -> i32 {
+    #[cfg(windows)]
+    win::detach_console();
+    let tray = std::env::current_exe().map(|e| e.with_file_name("battery_tray.exe")).unwrap_or_default();
+    let data = flag_value(args, "--data").map(PathBuf::from).or_else(|| load_cfg(args).ok().map(|c| c.log_dir));
+    let mut c = std::process::Command::new(&tray);
+    c.arg("--apply").arg(link.trim().trim_matches('"'));
+    if let Some(d) = data { c.arg("--data").arg(d); }
+    match c.spawn() {
+        Ok(_) => 0,
+        Err(e) => {
+            alerts::message_box("Battery Telemetry", &format!("The dashboard link could not be handled: {} could not be started ({e}).\n\nRe-run Update.cmd or the menu's Install option to repair the installation.", tray.display()));
+            1
+        }
+    }
 }
 
 fn report(r: Result<String, String>) -> i32 {

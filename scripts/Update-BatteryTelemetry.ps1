@@ -273,6 +273,15 @@ try {
     Say ($r.Out -replace '(?m)^', '   ')
 
     Step '7/9 Registering and starting the service'
+    # A per-user association of the batterytelemetry: link type (an "Open with" choice, or a registration by an early
+    # build) overrides the correct machine-wide handler and made dashboard Apply fail.  Export it into the backup, remove it.
+    foreach ($k in @('Software\Classes\batterytelemetry', 'Software\Microsoft\Windows\Shell\Associations\UrlAssociations\batterytelemetry')) {
+      if (Test-Path -LiteralPath ("HKCU:\" + $k)) {
+        $null = Invoke-Exe 'reg.exe' @('export', ("HKCU\" + $k), (Join-Path $bk (($k -replace '\\', '_') + '.reg')), '/y')
+        Remove-Item -LiteralPath ("HKCU:\" + $k) -Recurse -Force -ErrorAction SilentlyContinue
+        Say "   removed a per-user override of the dashboard link handler (HKCU\$k; exported to the backup)"
+      }
+    }
     # the pre-Rust BatteryGuard (NSSM) service must never run next to this one: stop + disable it if it still exists
     $r = Invoke-Exe (Join-Path $dir 'battery_telemetry.exe') @('migrate')
     if ($r.Out -match 'found service') { Say ($r.Out -replace '(?m)^', '   ') }

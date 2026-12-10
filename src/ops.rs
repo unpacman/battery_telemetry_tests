@@ -240,6 +240,12 @@ pub fn install(cfg: &Config, cfg_path: &Path) -> Result<Vec<String>, String> {
         let (ok, out) = run_tool("reg", &["add", RUN_KEY, "/v", RUN_VALUE, "/t", "REG_SZ", "/d", &val, "/f"]);
         log.push(if ok { "• tray applet will start at every sign-in (all users)".into() } else { format!("! could not register the tray applet autostart: {out}") });
         register_protocol(&abs_path(&applet), &data, &mut log);
+        // a per-user association (HKCU) of the link type would override the machine-wide handler (v2.4 fix)
+        for k in [r"HKCU\Software\Classes\batterytelemetry", r"HKCU\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\batterytelemetry"] {
+            if run_tool("reg", &["query", k]).0 && run_tool("reg", &["delete", k, "/f"]).0 {
+                log.push(format!("• removed a per-user override of the dashboard link handler ({k})"));
+            }
+        }
     } else {
         log.push("! battery_tray.exe not found next to the program — tray icon not registered".into());
     }
