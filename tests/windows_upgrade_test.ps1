@@ -159,8 +159,15 @@ try {
   Check 'link opened by Windows (shell -> HKLM handler -> tray) applies the setting' (WaitFor { CfgHas '(?m)^turn_off_above\s*=\s*80' } 30) (Get-Content (Join-Path $Inst 'config.ini') -Raw)
   Check 'service reports the Apply as accepted (live.js apply.ok)' (WaitFor { $t = Get-Content (Join-Path $Logs 'live.js') -Raw; $t -match '"apply":\{[^}]*"ok":true' } 20)
   $u2 = "batterytelemetry://apply?n=$(Nonce)&id=$([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())&s=SMART_CHARGING_AUTOMATION.turn_off_above%3D75"
-  Start-Process -FilePath (Join-Path $Inst 'battery_telemetry.exe') -ArgumentList ('"' + $u2 + '"')
-  Check 'a link handed to battery_telemetry.exe is forwarded and applied too' (WaitFor { CfgHas '(?m)^turn_off_above\s*=\s*75' } 30)
+  $al = Join-Path $Logs 'control\apply_last.txt'
+  Write-Host ('  apply_last after link 1: ' + ((Get-Content $al -Raw -ErrorAction SilentlyContinue) -replace "`r?`n", ' | '))
+  $p = Start-Process -FilePath (Join-Path $Inst 'battery_telemetry.exe') -ArgumentList ('"' + $u2 + '"') -PassThru -Wait
+  Write-Host "  forwarder exit code: $($p.ExitCode)"
+  $ok2 = WaitFor { CfgHas '(?m)^turn_off_above\s*=\s*75' } 30
+  Write-Host ('  apply_last after link 2: ' + ((Get-Content $al -Raw -ErrorAction SilentlyContinue) -replace "`r?`n", ' | '))
+  Get-Process battery_tray -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  tray process still running: pid $($_.Id) $($_.Path)" }
+  Check 'a link handed to battery_telemetry.exe is forwarded and applied too' $ok2
+  Check 'every link leaves a record in control\apply_last.txt' (Test-Path $al)
 
   Section 'Always-On Socket on Windows: found OFF -> restored'
   $c0 = Controls $St2
