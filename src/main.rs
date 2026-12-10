@@ -921,8 +921,50 @@ fn cmd_config(args: &[String], pos: &[&String]) -> i32 {
             #[cfg(not(windows))]
             { println!("{}", path.display()); 0 }
         }
-        _ => { eprintln!("usage: config <list|get|set|edit>"); 2 }
+        "migrate" => cmd_config_migrate(&path, args.iter().any(|a| a == "--dry-run")),
+        _ => { eprintln!("usage: config <list|get|set|edit|migrate [--dry-run]>"); 2 }
     }
+}
+
+/// `config migrate [--dry-run]` — bring an older config.ini up to the current version WITHOUT touching any value the
+/// user set.  Used by the updater (Update.cmd).  Today it only makes the Always-On Socket explicit: a non-charger
+/// plug section with no `keep_on` line gets `keep_on = true` written (v2.4 treats a missing line as ON anyway; writing
+/// it makes the file say what the service does).  An explicit `keep_on = false` is kept and reported.  Idempotent.
+fn cmd_config_migrate(path: &std::path::Path, dry: bool) -> i32 {
+    let text = match Config::read_text(path) { Ok(t) => t, Err(e) => { eprintln!("ERROR: {e}"); return 1; } };
+    let cfg = match Config::from_text(&text, path) { Ok(c) => c, Err(e) => { eprintln!("ERROR: config.ini is not valid, nothing migrated: {e}"); return 1; } };
+    let ini = config::Ini::parse(&text);
+    let mut new_text = text.clone();
+    let mut changes: Vec<String> = vec![];
+    for p in &cfg.plugs {
+        let sec = format!("SMART_PLUG_{}", p.index);
+        let charger = cfg.charge.enabled && p.index == cfg.charge.target_plug;
+        match ini.get(&sec, "keep_on") {
+            None if !charger && ini.has_section(&sec) => {
+                new_text = cfgedit::set_key(&new_text, &sec, "keep_on", "true");
+                changes.push(format!("{sec}.keep_on = true   (Always-On Socket made explicit; this was already the effective v2.4 default)"));
+            }
+            Some(v) if !charger && matches!(v.trim().to_ascii_lowercase().as_str(), "false" | "no" | "0" | "off") =>
+                println!("NOTE: plug {} '{}' has keep_on = false in config.ini - kept as you set it (Always-On enforcement stays OFF for it).", p.index, p.name),
+            _ => {}
+        }
+    }
+    if changes.is_empty() {
+        println!("config migrate: nothing to change ({} is already current).", path.display());
+    } else if dry {
+        for c in &changes { println!("would set {c}"); }
+    } else {
+        match cfgedit::apply(path, &new_text) {
+            Ok(_) => for c in &changes { println!("set {c}"); },
+            Err(e) => { eprintln!("ERROR: migration not applied, config.ini unchanged: {e}"); return 1; }
+        }
+    }
+    for p in cfg.plugs.iter().filter(|p| p.is_configured()) {
+        let charger = cfg.charge.enabled && p.index == cfg.charge.target_plug;
+        let ao = if charger { "charger (smart charging)" } else if p.keep_on || changes.iter().any(|c| c.starts_with(&format!("SMART_PLUG_{}", p.index))) { "Always-On: ENABLED" } else { "Always-On: disabled" };
+        println!("plug {} '{}': {ao}", p.index, p.name);
+    }
+    0
 }
 
 fn cmd_maint(args: &[String], pos: &[&String]) -> i32 {
