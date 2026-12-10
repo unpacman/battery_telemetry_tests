@@ -30,6 +30,17 @@ jobs:
           git clone --depth 1 --branch "${GITHUB_REF_NAME}" "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" src_checkout
           shopt -s dotglob; mv src_checkout/* . ; rmdir src_checkout
           git log -1 --format='%H %s'
+      - name: Parse every PowerShell script (PS 7 and Windows PowerShell 5.1)
+        shell: pwsh
+        run: |
+          $bad = 0
+          foreach ($f in Get-ChildItem -Recurse -Include *.ps1 -Path scripts, tests) {
+            $e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$e)
+            if ($e) { $bad++; $e | ForEach-Object { "PS7  $($f.Name):$($_.Extent.StartLineNumber) $($_.Message)" } }
+            $o = powershell.exe -NoProfile -Command "`$e=`$null; [void][System.Management.Automation.Language.Parser]::ParseFile('$($f.FullName)', [ref]`$null, [ref]`$e); `$e | ForEach-Object { '{0} {1}' -f `$_.Extent.StartLineNumber, `$_.Message }"
+            if ($o) { $bad++; $o | ForEach-Object { "PS51 $($f.Name):$_" } }
+          }
+          if ($bad) { exit 1 } else { 'all PowerShell scripts parse' }
       - name: Toolchain
         shell: pwsh
         run: |
