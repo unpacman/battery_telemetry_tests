@@ -11,6 +11,7 @@ env:
 jobs:
   windows:
     runs-on: windows-latest
+    timeout-minutes: 60
     steps:
       - name: Checkout (sha256 repo; actions/checkout cannot fetch it)
         shell: bash
@@ -50,6 +51,7 @@ jobs:
           Get-ChildItem target/x86_64-pc-windows-gnu/release/*.exe | ForEach-Object { "{0}  {1}  {2}" -f (Get-FileHash $_ -Algorithm SHA256).Hash.ToLower(), $_.Length, $_.Name } | Tee-Object -FilePath build.txt -Append
       - name: Smoke (version, check-config, explain)
         shell: pwsh
+        timeout-minutes: 3
         run: |
           $e = "target/x86_64-pc-windows-gnu/release/battery_telemetry.exe"
           & $e --version 2>&1 | Tee-Object -FilePath smoke.txt
@@ -70,6 +72,7 @@ jobs:
             target/x86_64-pc-windows-gnu/release/battery_tray.exe
   linux-e2e:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - name: Checkout (sha256 repo; actions/checkout cannot fetch it)
         shell: bash
