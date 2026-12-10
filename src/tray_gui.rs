@@ -608,7 +608,13 @@ fn apply_link(args: &[String]) -> bool {
     let url = args.get(i + 1).cloned().unwrap_or_default();
     let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.to_path_buf())).unwrap_or_default();
     let data_dir = args.iter().position(|a| a == "--data").and_then(|j| args.get(j + 1)).map(PathBuf::from).unwrap_or_else(|| exe_dir.join("logs"));
+    // v2.4: every dashboard link leaves a one-line record (token masked) - before, a refused link was only a dialog
+    let note = |what: &str| {
+        let masked: String = url.split('&').map(|p| if p.contains("n=") { "n=****" } else { p }).collect::<Vec<_>>().join("&");
+        let _ = std::fs::write(data_dir.join("control").join("apply_last.txt"), format!("{} {what}\r\n{}\r\n", now_s(), masked.chars().take(300).collect::<String>()));
+    };
     if let Some(r) = super::apply::handle_action(&url, &data_dir) {
+        note(&match &r { Ok(a) => format!("action ok: {a:?}"), Err(e) => format!("action REFUSED: {e}") });
         match r {
             Ok(super::settings::Action::Menu) => open_menu_admin(&exe_dir),
             Ok(super::settings::Action::EditConfig) => edit_config(&exe_dir),
@@ -623,7 +629,9 @@ fn apply_link(args: &[String]) -> bool {
         }
         return true;
     }
-    match super::apply::handle(&url, &data_dir, &appdata_dir().join("tray.ini"), now_s()) {
+    let r = super::apply::handle(&url, &data_dir, &appdata_dir().join("tray.ini"), now_s());
+    note(&match &r { Ok(o) => format!("apply handed over: {} service key(s), {} tray key(s)", o.daemon_keys, o.tray_keys), Err(e) => format!("apply REFUSED: {e}") });
+    match r {
         Ok(o) => unsafe {
             if o.tray_keys > 0 {
                 // tell the running applet to re-read tray.ini immediately
