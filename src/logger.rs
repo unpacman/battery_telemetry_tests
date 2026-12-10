@@ -10,7 +10,9 @@ use crate::timeutil::{local_civil, now_unix};
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{sync_channel, SyncSender};
+use std::sync::{Mutex, OnceLock};
 
 const MAX_BYTES: u64 = 2 * 1024 * 1024;
 const KEEP: u32 = 3;
@@ -24,6 +26,53 @@ struct Inner {
 }
 
 static LOGGER: Mutex<Option<Inner>> = Mutex::new(None);
+/// Flags read lock-free by `log()` (the engine must never wait for the file writer's lock).
+static INITED: AtomicBool = AtomicBool::new(false);
+static CONSOLE: AtomicBool = AtomicBool::new(false);
+static DEBUG: AtomicBool = AtomicBool::new(false);
+/// ASYNC MODE (v2.4, the service/daemon): file writes happen on the `logwriter` thread, so a slow or hung log drive
+/// can delay or drop log lines but can never stall the engine (and with it charging and the Always-On Socket).
+enum Msg { Line(String), Flush(std::sync::mpsc::Sender<()>) }
+static ASYNC: OnceLock<SyncSender<Msg>> = OnceLock::new();
+static DROPPED: AtomicU64 = AtomicU64::new(0);
+const QUEUE: usize = 4096;
+
+/// Switch to asynchronous file writing (idempotent).  Lines that do not fit in the queue are counted and reported.
+pub fn start_async() {
+    if ASYNC.get().is_some() { return; }
+    let (tx, rx) = sync_channel::<Msg>(QUEUE);
+    if ASYNC.set(tx).is_err() { return; }
+    let _ = std::thread::Builder::new().name("logwriter".into()).stack_size(128 * 1024).spawn(move || {
+        while let Ok(m) = rx.recv() {
+            match m {
+                Msg::Line(line) => {
+                    let d = DROPPED.swap(0, Ordering::Relaxed);
+                    if d > 0 { write_line(&format!("{}  {}  [BT-S405] {d} log line(s) were dropped while the log drive was not keeping up\n", local_civil(now_unix()).stamp(), Level::Warn.tag())); }
+                    write_line(&line);
+                }
+                Msg::Flush(done) => { let _ = done.send(()); }
+            }
+        }
+    });
+}
+
+/// Wait (at most `timeout`) until every queued line is written.  No-op in synchronous mode.
+pub fn flush(timeout: std::time::Duration) -> bool {
+    let Some(tx) = ASYNC.get() else { return true };
+    let (dtx, drx) = std::sync::mpsc::channel();
+    if tx.send(Msg::Flush(dtx)).is_err() { return false; }
+    drx.recv_timeout(timeout).is_ok()
+}
+
+fn write_line(line: &str) {
+    let mut g = LOGGER.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(i) = g.as_mut() {
+        if i.size + line.len() as u64 > MAX_BYTES { rotate(i); }
+        if let Some(f) = i.file.as_mut() {
+            if f.write_all(line.as_bytes()).is_ok() { i.size += line.len() as u64; }
+        }
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Level {
@@ -51,13 +100,15 @@ pub fn init(dir: &std::path::Path, console: bool, debug: bool) {
     let path = dir.join("daemon.log");
     let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
     let file = OpenOptions::new().create(true).append(true).open(&path).ok();
+    if ASYNC.get().is_some() { flush(std::time::Duration::from_secs(2)); } // re-init (fallback folder): drain the old file first
     *LOGGER.lock().unwrap_or_else(|e| e.into_inner()) = Some(Inner { path, file, size, console, debug });
+    CONSOLE.store(console, Ordering::Relaxed);
+    DEBUG.store(debug, Ordering::Relaxed);
+    INITED.store(true, Ordering::Relaxed);
 }
 
 pub fn set_debug(debug: bool) {
-    if let Some(i) = LOGGER.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-        i.debug = debug;
-    }
+    DEBUG.store(debug, Ordering::Relaxed);
 }
 
 fn rotate(i: &mut Inner) {
@@ -121,31 +172,19 @@ pub fn log_limited(level: Level, key: &str, every: std::time::Duration, msg: &st
 }
 
 pub fn log(level: Level, msg: &str) {
-    let mut g = LOGGER.lock().unwrap_or_else(|e| e.into_inner());
+    if !INITED.load(Ordering::Relaxed) {
+        if level != Level::Debug { eprint!("{}  {}  {}\n", local_civil(now_unix()).stamp(), level.tag(), sanitize(msg)); }
+        return;
+    }
+    if level == Level::Debug && !DEBUG.load(Ordering::Relaxed) { return; }
     let line = format!("{}  {}  {}\n", local_civil(now_unix()).stamp(), level.tag(), sanitize(msg));
-    match g.as_mut() {
-        Some(i) => {
-            if level == Level::Debug && !i.debug {
-                return;
-            }
-            if i.console {
-                print!("{line}");
-                let _ = std::io::stdout().flush();
-            }
-            if i.size + line.len() as u64 > MAX_BYTES {
-                rotate(i);
-            }
-            if let Some(f) = i.file.as_mut() {
-                if f.write_all(line.as_bytes()).is_ok() {
-                    i.size += line.len() as u64;
-                }
-            }
-        }
-        None => {
-            if level != Level::Debug {
-                eprint!("{line}");
-            }
-        }
+    if CONSOLE.load(Ordering::Relaxed) {
+        print!("{line}");
+        let _ = std::io::stdout().flush();
+    }
+    match ASYNC.get() {
+        Some(tx) => { if tx.try_send(Msg::Line(line)).is_err() { DROPPED.fetch_add(1, Ordering::Relaxed); } }
+        None => write_line(&line),
     }
 }
 

@@ -46,6 +46,7 @@ mod status;
 mod storage;
 mod timeutil;
 mod tuya;
+mod workers;
 #[cfg(windows)]
 mod win;
 

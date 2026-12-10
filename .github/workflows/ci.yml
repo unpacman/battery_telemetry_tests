@@ -96,7 +96,7 @@ jobs:
       - name: E2E suites (mocks on loopback)
         run: |
           set +e
-          for t in e2e e2e_failsafe e2e_keepon e2e_hold e2e_net_isolation hostile_plug plug_enable e2e_fast e2e_resume e2e_rescue e2e_maint e2e_fallback e2e_backfill e2e_backfill_cli exporter_e2e menu_check; do
+          for t in e2e_alwayson e2e e2e_failsafe e2e_keepon e2e_hold e2e_net_isolation hostile_plug plug_enable e2e_fast e2e_resume e2e_rescue e2e_maint e2e_fallback e2e_backfill e2e_backfill_cli exporter_e2e menu_check; do
             echo "=== $t" | tee -a e2e.txt
             timeout 900 python3 tests/$t.py > "e2e_$t.log" 2>&1; rc=$?
             tail -4 "e2e_$t.log" | tee -a e2e.txt

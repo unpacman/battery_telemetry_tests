@@ -415,7 +415,7 @@ impl Config {
             ));
         }
 
-        let plugs = [plug_from(&ini, 1), plug_from(&ini, 2)];
+        let mut plugs = [plug_from(&ini, 1), plug_from(&ini, 2)];
         // ISOLATION: two plug sections must never address the same physical device.
         {
             let (a, b) = (&plugs[0], &plugs[1]);
@@ -427,6 +427,15 @@ impl Config {
                     return Err(format!("[BT-K305] SMART_PLUG_1 and SMART_PLUG_2 point at the same device ({}). Each plug needs its own ip_address/device_id/mac — otherwise commands for one plug would reach the other.",
                         if same_ep { "same ip:port" } else if same_id { "same device_id" } else { "same mac" }));
                 }
+            }
+        }
+        // v2.4 ALWAYS-ON DEFAULT: a plug section WITHOUT a `keep_on` line is always-on unless it is the smart-charging
+        // target (that one must be switched OFF at the upper threshold).  Only an explicit `keep_on = false` disables
+        // it, so an old or hand-trimmed config.ini can never switch the Always-On Socket's protection off by omission.
+        for (i, p) in plugs.iter_mut().enumerate() {
+            let sec = format!("SMART_PLUG_{}", i + 1);
+            if ini.get(&sec, "keep_on").is_none() {
+                p.keep_on = charge.target_plug as usize != i + 1;
             }
         }
         if charge.enabled {
@@ -522,10 +531,6 @@ pub enum Reload {
 impl ConfigWatcher {
     pub fn new(path: &Path) -> Self {
         Self { path: path.to_path_buf(), last_mtime: std::fs::metadata(path).and_then(|m| m.modified()).ok() }
-    }
-    /// Cheap change probe for the engine's fast lane: true when the file's mtime differs from the last one we loaded.
-    pub fn changed(&self) -> bool {
-        std::fs::metadata(&self.path).and_then(|m| m.modified()).map(|m| Some(m) != self.last_mtime).unwrap_or(false)
     }
     pub fn poll(&mut self) -> Reload {
         let m = match std::fs::metadata(&self.path).and_then(|m| m.modified()) {
@@ -667,5 +672,31 @@ protocol_version = 3.5\n[SMART_CHARGING_AUTOMATION]\nenabled = true\nturn_on_bel
     fn colors() {
         assert_eq!(parse_rgb("#22C55E", 0), 0x22C55E);
         assert_eq!(parse_rgb("bad", 7), 7);
+    }
+}
+
+#[cfg(test)]
+mod always_on_default_tests {
+    use super::*;
+    fn cfg(text: &str) -> Config { Config::from_text(text, std::path::Path::new("x.ini")).unwrap() }
+    const P: &str = "[SMART_PLUG_1]\nenabled = true\nip_address = 192.168.1.25\ndevice_id = aaaaaaaaaaaaaaaaaaaa\nlocal_key = 0123456789abcdef\n\
+                     [SMART_PLUG_2]\nenabled = true\nip_address = 192.168.1.50\ndevice_id = bbbbbbbbbbbbbbbbbbbb\nlocal_key = fedcba9876543210\n";
+    #[test]
+    fn missing_keep_on_means_always_on_for_the_non_charger_plug() {
+        let c = cfg(&format!("[SMART_CHARGING_AUTOMATION]\nenabled = true\ntarget_plug = 1\n{P}"));
+        assert!(!c.plugs[0].keep_on, "the charger plug is never always-on by default");
+        assert!(c.plugs[1].keep_on, "plug 2 defaults to always-on");
+    }
+    #[test]
+    fn explicit_false_is_respected_and_true_on_charger_is_still_rejected() {
+        let c = cfg(&format!("[SMART_CHARGING_AUTOMATION]\nenabled = true\ntarget_plug = 1\n{P}keep_on = false\n"));
+        assert!(!c.plugs[1].keep_on);
+        let bad = format!("[SMART_CHARGING_AUTOMATION]\nenabled = true\ntarget_plug = 2\n{P}keep_on = true\n");
+        assert!(Config::from_text(&bad, std::path::Path::new("x.ini")).unwrap_err().contains("BT-K304"));
+    }
+    #[test]
+    fn charger_target_two_makes_plug_one_the_always_on_default() {
+        let c = cfg(&format!("[SMART_CHARGING_AUTOMATION]\nenabled = true\ntarget_plug = 2\n{P}"));
+        assert!(c.plugs[0].keep_on && !c.plugs[1].keep_on);
     }
 }
