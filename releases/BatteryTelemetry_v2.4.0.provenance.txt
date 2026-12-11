@@ -1,0 +1,6 @@
+Release BatteryTelemetry_v2.4.0
+source commit 49fc4e0d8b45bcd1edbd4c91595f3e1ee990aff1110065a7f88644e2b52e4d97
+workflow run 48609455921
+
+Repacked 2026-12-12: config.ini template scrubbed of device identifiers for the public repository; executables byte-identical to run 48609455921.
+zip sha256 e2272ecec27bc0830f110904e007b096e627e950ec34753ec86a8722a2050cb6
