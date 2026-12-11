@@ -1,10 +1,32 @@
-# Developer guide (v2.4.0)
+# Developer guide (v2.5.0)
 
 ## 1. Layout
 `src/` Rust (one crate, two binaries: `battery_telemetry` = service+CLI, `battery_tray` = applet) · `assets/dashboard.html` single-file SPA (embedded with `include_str!`) · `config.ini` (template) · `tools/tuya_cloud.py` (optional cloud tool, shipped as is) · `scripts/` (menu, updater, packaging) · `tests/` (e2e suites, `tuya_mock.py` mock plug, `mock_tuya_cloud.py`, Windows SCM test) · `.github/workflows/ci.yml` (the only build: Windows + Linux runners).
 
 ## 2. Module map
 config/cfgedit (parse, validate, live edit, migrate) · engine (poll loop, smart charging, manual holds; no file I/O) · keepon (Always-On supervisor) · workers (disk + ctl threads) · tuya/plug (protocol 3.3/3.4/3.5 LAN client) · battery (+ IOCTL charge-rate) · storage/records/logger (binary monthly files) · status/live (service→UI files) · control (UI→service file channel) · settings (whitelist + schema) · export/history/cloud (CSV/JSON, dashboard builder, imports) · archive · netwatch (LAN readiness) · ops (install, update, protocol handler, doctor) · service/win (Windows API) · tray_main/tray_gui/icon (applet) · errcodes (BT-Xnnn).
+
+## 2a-7. v2.5.0 battery health (health.rs)
+
+**Principle: say what kind of number it is.** Every value the analysis emits carries a kind: *reported* (read from
+the fuel gauge / driver: design and full-charge capacity, cycles, voltage, rate), *derived* (arithmetic on reported
+values: health % = full ÷ design), *estimated* (a statistic from many observations, always with n and a range or a
+confidence level), *predicted* (an extrapolation, always with an approximate 95 % range and a reliability grade) or
+*assessment* (the replacement-readiness verdict, which lists its reasons). The dashboard, the CLI text report and the
+JSON use the same labels.
+
+| Piece | Where | Notes |
+|---|---|---|
+| Store | `logs/battery_health.jsonl`, `health::Db` (disk thread, loaded lazily) | append-only typed records: `snap` (driver capacity; on change ≥ 10 min apart or daily), `win` (Windows battery-report History entry), `sess` (charge/discharge session: Δ%, integrated energy from the gauge's rate, remaining-capacity ends, gap seconds), `rest` (asleep/off on battery), `ir` (resistance estimate), `test` (diagnostic result). Corrupt or physically impossible lines are skipped and counted; a torn last line is repaired by the next append. Compacted in place above 3 MiB (one snapshot per day after 60 days; bounded session/rest/ir/test lists) |
+| Tracker | `health::Tracker` (engine thread, pure, no I/O) | fed every cycle from the reading the engine already takes; emits records to the disk thread. Sessions need ≥ 5 % and ≥ 10 min; gaps > 3 polls are not integrated; a sleep > 30 min ends a session |
+| Analysis | `health::analyse` (disk thread) → `logs/health.js` | re-run only when records changed (≤ once a minute, immediately for test results); `health::VERSION` → `live_now.js` `health.v` so the page refetches only on change |
+| Statistics | `health::stats` | daily series (driver preferred over Windows entries); Hampel outliers (excluded, reported); step detection (gauge recalibrations / sudden drops, from first-difference noise); Theil–Sen slope with Sen's distribution-free 95 % interval (O(N) selections; series > 400 points are binned to medians); two-segment breakpoint by BIC (Δ > 6) → accelerating / slowing / steady; projection from the recent segment with threshold dates (most likely, early via the steeper CI bound, late via the shallower one, widened by level uncertainty), horizons at 6/12/24 months, plus a √time calendar-ageing alternative; data-quality score (days, span, coverage, scatter, consistency) |
+| Estimates | from `sess`/`ir`/`rest` | usable capacity = energy ÷ Δ% (discharges ≥ 15 %), gauge consistency = energy ÷ Δremaining, runtime at the median on-battery draw, pack resistance ΔV/ΔI at ≥ 300 mA load steps, standby drain %/day |
+| Diagnostics | `control/health_test.req` (one word) ← dashboard link `a=health&t=…` (tray `--apply`), tray menu, CLI `health test` | `snapshot`, `import` (`powercfg /batteryreport /xml` into control/, parsed, deleted; tests read `BT_TEST_BATTERY_REPORT`), `capacity` (armed until the next qualifying discharge, 14-day expiry), `resistance` (thread sampling every 2 s for 10 min on battery; test hook `BT_TEST_IR_SECS`), `cancel`. None of them loads the battery |
+| CLI | `battery_telemetry health [report|json|import [xml]|test <name>]` | report/json analyse locally (read-only) |
+
+Test hooks (debug builds only): `BT_TEST_HEALTH_MIN_SESSION=<secs>`, `BT_TEST_IR_SECS=<secs>`; Linux mock:
+`BT_MOCK_BATT_DETAIL` (`rate_mw voltage_mv cap_mwh full_mwh design_mwh cycles`).
 
 ## 2a-6. v2.4.0 architecture (threads and ownership)
 | Thread | Owns / does | Never does |
@@ -90,6 +112,15 @@ Flag > env > config.ini > default; code in `config.rs` (`env_path`, `expand_env`
 The build is CI (`.github/workflows/ci.yml`): Windows runner, `cargo build --release --target x86_64-pc-windows-gnu`, then `scripts/package.ps1`. Locally: `cargo test` and `cargo build` (any OS) for the e2e suites; `cargo build --release` on Windows for a native build.
 
 ## 8. Tests (run with a debug build: `cargo build`)
+v2.5.0: `health::tests` validate the statistics against independently generated synthetic datasets (deterministic
+PRNG): linear fade recovered within its CI, CI coverage over 40 seeds, accelerating fade with breakpoint date,
+40 % missing days + wild outliers, a gauge recalibration step, a flat battery (no projection), too little data
+(says so), a battery change, the user's real figures (no cycle count), record round-trip and corrupt lines, torn last
+line, compaction bound over 3 years of 5-minute snapshots, Windows-report parsing (attribute and element forms),
+sessions/capacity check, sleep gaps, resistance from load steps, and a speed bound. `tests/e2e_health.py` (33 checks)
+drives the real daemon: snapshot, Windows-report import, capacity check from a real discharge, resistance check,
+cancel, unknown request, corrupt store, CLI. The Windows CI smoke step imports a report fixture and analyses it with
+the shipped exe. CI also runs nightly (dev) and cancels superseded runs.
 v2.2.0 adds `tests/menu_check.py` (static check of the 10-entry menu: unique labels, every goto/call resolves, each sub-menu's options, README menu map and no stale two-digit menu numbers in the docs/messages), `tests/e2e_maint.py` (verify/merge-logs/low disk), `tests/e2e_fallback.py` (unusable log folder), F8 (settings parity) in `tests/e2e_fast.py`, and export/Alerts/action-button checks in `tests/dashboard_e2e.py`.
 `cargo test` (134 unit/fuzz tests) · `python3 tests/e2e.py` (24) · `e2e_failsafe.py` (47) · `e2e_keepon.py` (30) · `e2e_net_isolation.py` (51) · `hostile_plug.py` (48) · `plug_enable.py` · `e2e_hold.py` (30) · `e2e_fast.py` (17, response time with 30/60 s poll intervals) · `exporter_e2e.py` (32) · `dashboard_e2e.py` (88, Playwright Chromium: tooltips on every control, charts zoom/pan/pin/legend, settings apply, hold, XSS, phone width, no JS errors). All passed at release. Mocks: `tools/tuya_mock.py`, `tests/mock_tuya_cloud.py`; `BT_MOCK_BATTERY`, `BT_MOCK_BATT_DETAIL` for non-Windows.
 
@@ -202,13 +233,13 @@ Look a code up any time: `battery_telemetry.exe explain BT-P103`.
 
 - **Cause:** A keep_on plug was found with its relay OFF (physical button, app timer/automation, power-on state, or a deliberate shut-off).
 - **Fix:** Nothing to do. For a deliberate shut-off: `battery_telemetry keepon pause 60`. Also set the plug's app 'Relay Status' to On.
-- **Meanwhile (failsafe):** Enforcement is immediate at the next poll of that plug (default 60 s); battery logging and charging are unaffected.
+- **Meanwhile (failsafe):** Switched back ON in the same cycle it is found OFF, then re-checked 10 s later; battery logging and charging are unaffected.
 
 ## BT-C205 — Keep-on could not switch the plug ON
 
 - **Cause:** The plug is reachable only intermittently or ignores the command (offline, wrong key, relay fault).
 - **Fix:** `battery_telemetry plug 2 status`, check Wi-Fi/power; `explain BT-P101`/`BT-P103`.
-- **Meanwhile (failsafe):** Retried at every poll; alert after 3 failures in a row.
+- **Meanwhile (failsafe):** Retried automatically: the first 3 attempts at the next polls, then with growing pauses (30 s, 1, 2, 4 min, at most every 5 min); alert after 3 failures in a row. Never a tight retry loop.
 
 ## BT-C206 — Plug keeps being switched OFF
 
@@ -234,11 +265,11 @@ Look a code up any time: `battery_telemetry.exe explain BT-P103`.
 - **Fix:** Nothing needed: the watchdog switched the plug ON. If it keeps happening, keep logs\daemon.log (look for BT-C210 and BT-E905 just before it) and report it.
 - **Meanwhile (failsafe):** The watchdog retries at most every 20 s and never overrides a manual hold.
 
-## BT-C210 — Battery low but smart charging is waiting
+## BT-C210 — Battery crossed a threshold between charger polls
 
-- **Cause:** The battery is at or below the 'turn on' level but the charger plug was not polled in this cycle or a switch command to it is still running.
-- **Fix:** Usually clears by itself within one cycle. If it repeats for minutes, check the Wi-Fi/LAN gate (BT-N3xx) and the plug.
-- **Meanwhile (failsafe):** The low-battery watchdog (BT-C209) acts independently once the plug is known to be OFF.
+- **Cause:** The battery reached the 'turn on' (or 'turn off') level while the charger plug was not due for polling, or a switch command to it is still running.
+- **Fix:** Nothing to do: since v2.4 the charger is polled immediately (≈1 s) and the decision is made on that fresh reading. If 'is waiting' repeats for minutes, check the Wi-Fi/LAN gate (BT-N3xx) and the plug.
+- **Meanwhile (failsafe):** The low-battery watchdog (BT-C209) still acts if the normal path has not switched the plug ON within 15 s.
 
 ## BT-E905 — A plug switch command never reported back
 
@@ -292,7 +323,7 @@ Look a code up any time: `battery_telemetry.exe explain BT-P103`.
 
 - **Cause:** A history/statistics file from the fetcher was found in backfill_inbox and merged: new records added, duplicates skipped, 'offline' placeholders replaced by real data.
 - **Fix:** Nothing to do. The file was moved to backfill_inbox\done (never deleted); importing the same or an overlapping window again changes nothing.
-- **Meanwhile (failsafe):** 
+- **Meanwhile (failsafe):** Not an error - informational.
 
 ## BT-B602 — Backfill file rejected or merge failed
 
@@ -402,6 +433,24 @@ Look a code up any time: `battery_telemetry.exe explain BT-P103`.
 - **Fix:** free space on that drive, or move the log folder (see README: changing locations). Archives are never deleted automatically.
 - **Meanwhile (failsafe):** Logging continues until the disk is really full (then BT-S401); the alert repeats at most every 6 hours.
 
+## BT-S405 — Log lines dropped
+
+- **Cause:** The log drive did not keep up (very slow or failing disk, antivirus lock) and more than 4096 log lines were waiting to be written.
+- **Fix:** Check the drive holding the log folder (SMART status, free space); consider moving the log folder to a healthier drive.
+- **Meanwhile (failsafe):** Monitoring, smart charging and the Always-On Socket are not affected: log writing happens on its own thread since v2.4. The number of dropped lines is written once the drive answers again.
+
+## BT-S406 — Log drive not responding
+
+- **Cause:** A write to the log folder has not completed for 2 minutes (the drive is hung, failing, or a network/USB drive disappeared).
+- **Fix:** Check the drive (Event Viewer → System for disk errors, SMART status). If it keeps happening, move the log folder to another drive (README: changing locations).
+- **Meanwhile (failsafe):** Smart charging and the Always-On Socket keep running (they never wait for the disk since v2.4). Records, status.json and live.js are not updated until the drive answers; the tray may show 'service not responding' meanwhile.
+
+## BT-C213 — Always-On Socket reachable again
+
+- **Cause:** A keep-on plug answered again after being unreachable (power cut, Wi-Fi outage, router restart).
+- **Fix:** Nothing to do. If the plug's power-on state left it OFF it is switched back ON in the same cycle (BT-C204).
+- **Meanwhile (failsafe):** While unreachable it is retried with backoff: 15 s, 30 s, then every poll interval.
+
 ## BT-S402 — Torn record repaired
 
 - **Cause:** A file ended with a partial record (power cut / crash mid-write). The stray bytes were truncated at startup.
@@ -419,6 +468,18 @@ Look a code up any time: `battery_telemetry.exe explain BT-P103`.
 - **Cause:** Shell_NotifyIcon failed (Explorer not running yet / restarting).
 - **Fix:** none usually — the icon is re-added when Explorer announces itself; restart the app if it never appears.
 - **Meanwhile (failsafe):** Logging and charging are independent of the tray.
+
+## BT-S407 — Battery-health data not written
+
+- **Cause:** battery_health.jsonl or health.js in the log folder could not be written (drive full, read-only or failing).
+- **Fix:** Check free space and the log drive. Monitoring and charging are unaffected; the health page shows the last saved analysis until writing works again.
+- **Meanwhile (failsafe):** Battery monitoring, smart charging and the Always-On Socket keep working; new health records are lost while the drive refuses writes.
+
+## BT-W720 — Unknown battery-health request ignored
+
+- **Cause:** control\health_test.req contained a name that is not a known diagnostic.
+- **Fix:** Use the dashboard Health page, the tray menu (Battery health), or `battery_telemetry health test snapshot|import|capacity|resistance|cancel`.
+- **Meanwhile (failsafe):** Nothing else is affected.
 
 ## BT-W701 — Pre-sleep plug OFF failed
 

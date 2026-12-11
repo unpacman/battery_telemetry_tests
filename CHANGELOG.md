@@ -1,5 +1,36 @@
 # Changelog
 
+## 2.5.0 — 2026-12-12
+
+**Battery health** (new)
+- Capacity history is now recorded: the battery driver's full-charge and design capacity (daily / on change), charge
+  and discharge sessions with energy counted from the battery's own power readings, standby drain across sleep, and
+  pack-resistance estimates — in one small file, `logs\battery_health.jsonl`, compacted automatically.
+- Analysis: health %, degradation rate (robust Theil–Sen with 95 % range) overall and per window, onset of
+  degradation, acceleration / slowing (two-segment test), projections to 80 / 70 / 60 % and at 6 / 12 / 24 months
+  with ranges and a reliability grade, alternative √time ageing model, usable capacity measured from your own
+  discharges, gauge consistency, runtime, anomalies (outliers, gauge recalibrations, sudden drops, battery change,
+  high standby drain, rapid decline) and a data-quality score. Every figure is labelled reported / derived /
+  estimated / predicted / assessment; nothing predicted is shown as a fact.
+- Diagnostics, all passive: quick check, import of the Windows battery report (capacity history since setup),
+  capacity check over your next discharge, 10-minute resistance check, cancel. From the dashboard, the taskbar menu
+  (*Battery health ▸*) and `battery_telemetry health`.
+- New codes BT-S407 (health data not written), BT-W720 (unknown health request).
+
+**Dashboard redesign**
+- New visual system and grouped navigation (Now · Battery · Power · Analysis · System; keys 1–9).
+- New **Live** page: charge track with the smart-charging window, load-aware time-remaining range, *next automation
+  action and when*, power-flow diagram, current session, per-panel freshness, change ticker, alerts. Battery figures
+  refresh every 5 s (the 5-second status file now carries rate/voltage/charge); graphs redraw only when new data
+  arrived, so zoom and pins are never reset.
+- New **Battery health** page (above). All other pages adopt the new design.
+
+**Engineering**
+- CI: battery-health e2e suite on Linux, battery-report import + analysis with the shipped exe on Windows, nightly
+  regression run, superseded runs cancelled automatically.
+- Repository published; device identifiers in the example configuration replaced by placeholders (your installed
+  `config.ini` is never replaced by an update).
+
 ## 2.4.0 — 2026-12-10
 
 ### Why this release

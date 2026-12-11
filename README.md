@@ -1,4 +1,4 @@
-# Battery & Smart-Plug Telemetry — user guide (v2.4.0)
+# Battery & Smart-Plug Telemetry — user guide (v2.5.0)
 
 > **Updating from 2.x?** See section 0 below: double-click `Update.cmd` — backup, migration and automatic rollback included.
 
@@ -16,10 +16,10 @@ Windows 10 x64, nothing to install except the two programs in this folder. **No 
 | `DEVELOPER.md` | Architecture, data formats, tests, error-code table. |
 | `SHA256SUMS.txt` | Checksum of every file, plus which source commit, toolchain and test run produced them. |
 
-What it does: logs battery + two Tuya plugs every 30 s · **smart charging** of plug 1 (charger ON at ≤ 15 %, OFF at ≥ 75 %, emergency ≤ 5 %, 60 s debounce) · **Always-On Socket** plug 2 (on by default; polled every 60 s, switched back ON in the same cycle if found OFF and re-checked 10 s later; reconnects with backoff when unreachable) · manual **hold ON / OFF** per plug · live dashboard · quarterly 7-Zip archive of old months.
+What it does: logs battery + two Tuya plugs every 30 s · **smart charging** of plug 1 (charger ON at ≤ 15 %, OFF at ≥ 75 %, emergency ≤ 5 %, 60 s debounce) · **Always-On Socket** plug 2 (on by default; polled every 60 s, switched back ON in the same cycle if found OFF and re-checked 10 s later; reconnects with backoff when unreachable) · manual **hold ON / OFF** per plug · **battery health** (capacity history, degradation rate with confidence, projections with ranges, anomalies, optional checks) · live dashboard · quarterly 7-Zip archive of old months.
 
 ---
-## 0. Updating an existing installation (2.x → 2.4.0)
+## 0. Updating an existing installation (2.x → 2.5.0)
 
 About **5 minutes of your time**, one administrator prompt, no typing of commands.
 The monitoring service is stopped for roughly **10–30 seconds**; the plugs simply stay as they are during that time.
@@ -134,14 +134,29 @@ Getting a plug's key (plug 2): menu **9 › 1** (Cloud tools › Get a plug's lo
 
 ---
 ## 2. Taskbar icon
-Number = battery %. Hover for details (charge/discharge in mAh/h, plugs, "not checked yet" before the first reading). Right-click: **Open dashboard**, **Open settings**, per-plug **Manual switch** (Automatic / Hold ON / Hold OFF), **Restart service**, **Fetch missing plug history now**, **Open control menu (administrator)** (UAC prompt, no hunting for the .bat), **Edit config.ini**, Pause always-on, notification levels, Exit.
+Number = battery %. Hover for details (charge/discharge in mAh/h, plugs, "not checked yet" before the first reading). Right-click: **Open dashboard**, **Open settings**, **Battery health ▸** (open the page, quick check, import the Windows battery report, capacity / resistance check, cancel), per-plug **Manual switch** (Automatic / Hold ON / Hold OFF), **Restart service**, **Fetch missing plug history now**, **Open control menu (administrator)** (UAC prompt, no hunting for the .bat), **Edit config.ini**, Pause always-on, notification levels, Exit.
 **Manual switch:** a held plug is put into that state at once and *no automatic rule touches it* (smart charging, always-on) until you set it back to Automatic. Holds survive restarts and never expire. If the charger is held OFF and the battery gets critical you get an alert but the hold is respected. CLI: `battery_telemetry.exe plug-hold 1 off|on|auto`.
 
 ## 3. Dashboard (menu 2, or taskbar → Open dashboard)
-A single HTML page written to your export folder; it needs **no server** and works offline. Tabs: **Overview** (live), **Battery**, **Plugs**, **Energy & cost**, **Cloud history**, **Explorer** (with Compare and saved views), **Alerts** (history of everything the service raised), **Settings**. Hover over *anything* for an explanation; `?` opens the guide; digits **1–8** switch tabs, **R** refresh, **T** theme, **W** wheel mode.
-Graphs: hover = exact values (tooltip follows with a short grace period so it does not vanish on small moves) · **click** pins point A, click again pins B and the table shows B − A and the time between · wheel zooms (the time axis shows finer ticks, down to seconds), drag pans, Shift+drag zooms to a box, double-click resets · legend chips toggle lines (double-click isolates; remembered) · **Fit Y**; export as **PNG, PNG 2× (titled, white background), SVG (vector), CSV, TSV (copy to Excel), JSON, copy-to-clipboard, or Print/PDF** · every graph has a "How to read this chart" explainer · related graphs zoom together · live graphs have a window picker (5 min … all).
-**Settings tab:** change any option, *Apply* hands the change to the service (validated, all-or-nothing). Your browser may ask once to open the `batterytelemetry:` link – allow it. IPs, keys, device ids and paths are deliberately not changeable from the page (edit `config.ini`).
-Live updates can be switched off there; the page then shows stored history only.
+A single HTML page written to your export folder; it needs **no server** and works offline. Pages (side bar, keys **1–9**): **Live** · **Battery health** · **Battery history** · **Plugs** · **Energy & cost** · **Cloud history** · **Explorer** (Compare, saved views) · **Alerts** · **Settings**. Hover over *anything* for an explanation; `?` opens the guide; **R** refresh, **T** theme, **W** wheel mode.
+
+**Live** — one instrument panel: the charge level on a 0–100 % track that also shows the smart-charging window (charger ON / OFF markers and the emergency level); time remaining, with a range based on your load over the last 15 minutes; **what the automation does next and roughly when** ("charger plug ON at 35 % — in about 1 h 10 min"); a power-flow diagram (mains → plugs → laptop ↔ battery); the current charge or discharge session (since when, % change, energy, average and peak power); a freshness marker on every panel; the system status strip; plug cards with manual control; a ticker of what changed while the page is open; recent alerts; live graphs. Battery figures refresh every 5 s while reading only a few hundred bytes.
+
+**Battery health** — what the battery is worth today and where it is going. Every figure is tagged **Reported** (read from the battery), **Derived** (simple arithmetic, e.g. full ÷ design), **Estimated** (computed from many observations, with a range or confidence), **Predicted** (an extrapolation, always with a range and a reliability grade) or **Assessment** (a judgement that lists its reasons). It shows: health % now · replacement readiness (Healthy / Plan ahead / Prepare a replacement / Replace soon) · data-quality score · capacity over time (3 months … all data) with the projection band and energy-based estimates · degradation rate overall and over 30/90/180/365 days with 95 % ranges · when degradation began and whether it sped up · comparisons with a week, month, 3/6 months and a year ago · dates when 80 / 70 / 60 % are likely, with ranges · usable capacity measured from your own discharges, runtime, pack resistance, standby drain · events (gauge recalibrations, battery change), milestones and anomalies · **Diagnostics**.
+
+**Diagnostics** (Health page, taskbar → *Battery health ▸*, or `battery_telemetry health test <name>`). None of them charges, discharges or loads the battery — they only observe normal use:
+| Check | What it does |
+|---|---|
+| Quick check | Reads the battery now and refreshes the analysis. |
+| Import Windows battery report | Runs `powercfg /batteryreport` once and imports the capacity history Windows has kept since setup — the fastest way to get a long history. Run it once after updating; repeat any time (duplicates are ignored). |
+| Capacity check | Measures the energy of your **next normal discharge of 15 % or more** and estimates the usable capacity independently of the battery's own figure. Expires after 14 days. |
+| Resistance check | 10 minutes of 2-second readings while on battery; estimates pack resistance from natural load changes. Rising resistance over months is a sign of ageing. |
+| Cancel | Stops a running capacity or resistance check. |
+
+The page reads the service's analysis (`logs\health.js`), which is recalculated only when new battery data arrives. History is stored in `logs\battery_health.jsonl` (a few hundred bytes a day; compacted automatically). This laptop's battery does not report a cycle count, so cycle-based figures are shown as unavailable rather than guessed.
+
+Graphs: hover = exact values · **click** pins point A, click again pins B (difference and time between) · wheel zooms, drag pans, Shift+drag zooms to a box, double-click resets · scrollbars under/next to the graph · legend chips toggle lines · **Fit Y** · export as PNG, SVG, CSV, TSV, JSON, clipboard or Print/PDF · related graphs zoom together.
+**Settings page:** change any option; *Apply* hands it to the service (validated, all-or-nothing). Your browser may ask once to open the `batterytelemetry:` link – allow it. IPs, keys, device ids and paths are deliberately not changeable from the page (edit `config.ini`).
 
 ## 4. Where things are (all configurable)
 Precedence: **command-line flag > environment variable > `config.ini` > default.** `%VAR%` is expanded.
@@ -154,7 +169,7 @@ Precedence: **command-line flag > environment variable > `config.ini` > default.
 `battery_telemetry.exe paths` (menu **8 › 4**, Data › Folders) prints the effective folders; scripts can use `paths --get log|archive|export`. Log-directory changes need a service restart (menu **6 › 2**).
 
 ## 5. Everyday commands
-`battery_telemetry.exe <cmd>`: `status` · `start` / `stop` / `restart` · `plug <1|2> [on|off|status]` · `plug-hold` · `keepon pause <min>|resume` · `config list|get|set|edit` · `doctor` · `report` · `export csv|json` · `archive --all` · `import` / `import-cloud` · `cloud` · `dashboard [--tab settings] [--out file]` · `maintenance on|off` · `update <exe|dir>` / `--rollback` · `explain BT-Xnnn` · `help`.
+`battery_telemetry.exe <cmd>`: `status` · `start` / `stop` / `restart` · `plug <1|2> [on|off|status]` · `plug-hold` · `keepon pause <min>|resume` · `config list|get|set|edit` · `doctor` · `report` · `export csv|json` · `archive --all` · `import` / `import-cloud` · `cloud` · `health [report|json|import [file]|test <name>]` · `dashboard [--tab settings] [--out file]` · `maintenance on|off` · `update <exe|dir>` / `--rollback` · `explain BT-Xnnn` · `help`.
 **Menu map** (type the number, then the sub-menu number): **1** Set up (1 wizard · 2 health check · 3 install service) · **2** Dashboard · **3** Status (offers the health check) · **4** Manual control (1 hold a plug ON/OFF/auto · 2 pause always-on) · **5** Configuration (1 edit config.ini · 2 set one value) · **6** Service (1 start/stop · 2 restart · 3 maintenance · 4 taskbar icon · 5 uninstall) · **7** Update (1 update · 2 roll back) · **8** Data (1 daily report · 2 archive now · 3 verify/repair · 4 folders) · **9** Cloud tools (1 get a plug key · 2 import history) · **10** Advanced (1 clean start · 2 merge another log folder). Items marked [admin] need *Run as administrator*; the tray menu and the dashboard's Tools ▾ open the menu elevated for you.
 
 ## 6. Troubleshooting
@@ -176,6 +191,13 @@ Precedence: **command-line flag > environment variable > `config.ini` > default.
 No listening port or pipe; plug traffic stays on your LAN; plug keys are never logged (masked) and never leave `config.ini`; Tuya cloud credentials are never stored by the programs; settings changes from the dashboard are authenticated by a per-run secret, replay-proof, range-checked and whitelisted; the exes are unsigned (verify the checksums); logs and archives are never deleted automatically. Details in DEVELOPER.md §9.
 
 ## 8. Verification status — honest
+**2.5.0:** see `CHANGELOG.md` and the release report. The battery-health statistics are validated against synthetic
+datasets with known answers (unit tests, run on Windows and Linux CI); the health service path, diagnostics and the
+redesigned dashboard are tested end to end against the real daemon with a mock battery on Linux CI, and the Windows
+CI imports a battery-report fixture with the shipped exe. **Not verified on your laptop:** what your battery driver
+reports over weeks (capacity updates, rate), `powercfg /batteryreport` on your machine, and real discharges for the
+capacity/resistance checks — the first real results appear as you use the laptop.
+
 **2.4.0:** see `CHANGELOG.md` and the test report delivered with this release. Verified on GitHub-hosted Windows runners:
 native unit tests, the shipped-target release build, and the real Windows service under the Service Control Manager
 (install, update from 2.3.0, Always-On recovery, crash restart, intentional stop, holds, rollback, automatic rollback).

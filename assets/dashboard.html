@@ -228,7 +228,7 @@ th{font-family:var(--fig);letter-spacing:.1em}
 .lv-sess dt{color:var(--mut)}.lv-sess dd{margin:0;font-family:var(--fig);font-weight:500;font-variant-numeric:tabular-nums;text-align:right}
 .g5{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
 .ticker{list-style:none;margin:0;padding:0;max-height:220px;overflow:auto}
-.ticker li{display:grid;grid-template-columns:72px 1fr;gap:12px;padding:6px 2px;border-bottom:1px dashed var(--line);font-size:12.5px}
+.ticker li{display:grid;grid-template-columns:92px 1fr;gap:12px;padding:6px 2px;border-bottom:1px dashed var(--line);font-size:12.5px}
 .ticker li:last-child{border-bottom:0}.ticker time{font:11.5px var(--mono);color:var(--mut)}
 .ticker li.new{animation:tick 1.6s ease-out}@keyframes tick{from{background:var(--acc2)}to{background:transparent}}
 /* ── health page ── */
@@ -627,7 +627,7 @@ function histBar(){if(!HIST_TABS.includes(tab))return;const sec=$("#p-"+tab),wra
  const last=N?C.ts[N-1]:0,now=live&&live.ts?live.ts:Date.now()/1e3,age=now-last;
  if(age<900){if(b)b.remove();return}
  if(!b){b=document.createElement("div");b.className="histbar";b.setAttribute("role","status");wrap.prepend(b)}
- setHTML(b,'<span>History on this page ends <b>'+(last?fmt(last).slice(0,16):"–")+'</b> ('+ago(age)+' ago), when the page was generated. Live values on <a href="#overview">Overview</a> are current.</span><button class="btn sm" id="hb-'+tab+'"'+tipA("Ask the taskbar app to rebuild this page with all history up to now (takes a few seconds; the page reloads by itself). Your zoom, saved views and settings are kept.")+'>Update history</button>');
+ setHTML(b,'<span>History on this page ends <b>'+(last?fmt(last).slice(0,16):"–")+'</b> ('+ago(age)+' ago), when the page was generated. Live values on <a href="#overview">Live</a> are current.</span><button class="btn sm" id="hb-'+tab+'"'+tipA("Ask the taskbar app to rebuild this page with all history up to now (takes a few seconds; the page reloads by itself). Your zoom, saved views and settings are kept.")+'>Update history</button>');
  const btn=$("#hb-"+tab);if(btn)btn.onclick=()=>{if(!actionLink("rebuild"))return;btn.disabled=true;btn.textContent="Updating…";toast("Rebuilding the page with the latest history… it reloads in a few seconds. If Windows asks to open “Battery Telemetry”, choose Open.","",9000);setTimeout(()=>location.reload(),9000)}}
 $("#nav").addEventListener("click",e=>{const b=e.target.closest(".tab");if(b)setTab(b.dataset.t)});
 
@@ -1295,7 +1295,8 @@ $("#helpc").innerHTML='<h3 style="font-size:16px">Quick guide</h3><p class="note
  '<tr><td><b>Legend</b></td><td>Click a chip to hide/show a line; double-click to show only that line. The chip shows the current value and the minimum … maximum of what is visible. Your choice is remembered.</td></tr>'+
  '<tr><td><b>Fit Y</b></td><td>Rescale the vertical axis to the visible data (on by default) or keep one scale for the whole period.</td></tr>'+
  '<tr><td><b>PNG / CSV</b></td><td>Save the graph as a picture, or the visible values as a spreadsheet file.</td></tr></table>'+
- '<h2 class="t">Keyboard</h2><table><tr><td><kbd>1</kbd>…<kbd>7</kbd></td><td>Switch tab (Overview … Settings)</td></tr><tr><td><kbd>R</kbd></td><td>Refresh live data now</td></tr><tr><td><kbd>T</kbd></td><td>Change theme</td></tr><tr><td><kbd>W</kbd></td><td>Toggle mouse-wheel zoom</td></tr><tr><td><kbd>?</kbd></td><td>This guide</td></tr><tr><td><kbd>Esc</kbd></td><td>Close this guide / clear pinned points</td></tr></table>'+
+ '<h2 class="t">Keyboard</h2><table><tr><td><kbd>1</kbd>…<kbd>9</kbd></td><td>Switch page (Live, Battery health, Battery history … Settings; numbers shown in the side bar)</td></tr><tr><td><kbd>R</kbd></td><td>Refresh live data now</td></tr><tr><td><kbd>T</kbd></td><td>Change theme</td></tr><tr><td><kbd>W</kbd></td><td>Toggle mouse-wheel zoom</td></tr><tr><td><kbd>?</kbd></td><td>This guide</td></tr><tr><td><kbd>Esc</kbd></td><td>Close this guide / clear pinned points</td></tr></table>'+
+ '<h2 class="t">Battery health: what the labels mean</h2><table>'+["rep","der","est","pre","asm"].map(k=>'<tr><td>'+kindTag(k)+'</td><td>'+KIND[k][1]+'</td></tr>').join("")+'</table><p class="note">Every health check only observes normal use; none of them charges, discharges or loads the battery. Start them from the Battery health page, the taskbar menu (Battery health ▸) or the command line (<code>battery_telemetry health</code>).</p>'+
  '<h2 class="t">Colours and marks</h2><p class="note">Green dashed line = plug switched ON · red dashed line = switched OFF · reddish band = plug unreachable · ▲ amber badge “HELD” = manual plug control is active (automatic rules ignore that plug).</p><div class="row"><button class="btn pri sm" id="helpclose" data-tip="Close the guide.">Close</button></div>';
 const helpOpen=v=>$("#help").classList.toggle("on",v===undefined?!$("#help").classList.contains("on"):v);
 $("#helpbtn").onclick=()=>helpOpen();$("#helpclose").onclick=()=>helpOpen(false);$("#help").addEventListener("click",e=>{if(e.target.id==="help")helpOpen(false)});
