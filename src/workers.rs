@@ -31,6 +31,10 @@ pub struct DiskCtx {
     pub known_gaps: usize,
     pub last_disk_check: Option<Instant>,
     pub last_disk_alert: Option<Instant>,
+    /// v2.5 battery-health store (loaded lazily on the disk thread) and when health.js was last written
+    pub health: Option<crate::health::Db>,
+    pub health_pub: Option<Instant>,
+    pub health_dirty: bool,
 }
 
 type Job = Box<dyn FnOnce(&mut DiskCtx) + Send>;
@@ -155,6 +159,8 @@ pub enum Ctl {
     Config(crate::config::Reload),
     /// the dashboard asked for an immediate poll
     PollNow,
+    /// a battery-health diagnostic was requested (dashboard, tray menu or CLI); the name is validated
+    HealthTest(String),
 }
 
 type FileSig = Option<(std::time::SystemTime, u64)>;
@@ -193,6 +199,15 @@ pub fn spawn_ctl(sh: Arc<crate::engine::Shared>, tx: Sender<Event>, mut req: Req
                 let pn = cfg.log_dir.join("control").join("poll_now.req");
                 if pn.exists() && std::fs::remove_file(&pn).is_ok() {
                     let _ = tx.send(Event::Ctl(Ctl::PollNow));
+                }
+                // 5. battery-health diagnostic request (one word: the test name)
+                let hr = cfg.log_dir.join("control").join(crate::health::REQUEST);
+                if hr.exists() {
+                    let name = std::fs::read_to_string(&hr).unwrap_or_default().trim().to_ascii_lowercase();
+                    if std::fs::remove_file(&hr).is_ok() {
+                        if crate::health::valid_test(&name) { let _ = tx.send(Event::Ctl(Ctl::HealthTest(name))); }
+                        else { crate::log_warn!("[BT-W720] ignored an unknown battery-health test request '{}'", name.chars().take(20).collect::<String>()); }
+                    }
                 }
             }));
             if r.is_err() { crate::log_error!("[BT-E901] internal error in the control-file watcher (recovered)"); }

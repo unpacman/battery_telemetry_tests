@@ -230,6 +230,11 @@ pub struct Engine {
     /// set when the configured log folder was unusable at start: config reloads must keep using the fallback
     log_override: Option<PathBuf>,
     cliff: crate::cliff::Cliff,
+    /// v2.5 battery health: passive tracker (sessions, standby drain, resistance) + running diagnostics
+    health: crate::health::Tracker,
+    health_snapshot_req: bool,
+    ir_test: Option<(u32, Arc<AtomicBool>)>,
+    import_running: Arc<AtomicBool>,
     after_resume: bool,
     last_learned: u8,
     /// LAN rescue: addresses found at runtime (None = use config.ini), the configured addresses, worker flag, spacing
@@ -281,7 +286,7 @@ pub fn start(mut cfg: Config, mode: &'static str) -> Result<(Arc<Shared>, Sender
     crate::logger::start_async();
     let live = crate::live::Live::new(now_unix() as u64);
     let (nonce, ui, requests) = (live.nonce.clone(), live.ui.clone(), live.requests());
-    let disk = Disk::start(DiskCtx { storage, live, last_status_pub: None, last_gap_scan: None, known_gaps: usize::MAX, last_disk_check: None, last_disk_alert: None })?;
+    let disk = Disk::start(DiskCtx { storage, live, last_status_pub: None, last_gap_scan: None, known_gaps: usize::MAX, last_disk_check: None, last_disk_alert: None, health: None, health_pub: None, health_dirty: true })?;
     crate::workers::spawn_ctl(sh.clone(), tx.clone(), requests, cfg_path, Arc::new(AtomicBool::new(false)))?;
     let engine = Engine {
         sh: sh.clone(),
@@ -300,6 +305,10 @@ pub fn start(mut cfg: Config, mode: &'static str) -> Result<(Arc<Shared>, Sender
         last_ac: None,
         batt_warned: false,
         cliff: { let l = load_learned(&sh.cfg().log_dir); crate::cliff::Cliff::with_learned(l) },
+        health: Default::default(),
+        health_snapshot_req: false,
+        ir_test: None,
+        import_running: Arc::new(AtomicBool::new(false)),
         after_resume: false,
         last_learned: 255,
         ov: [None, None],
@@ -457,9 +466,61 @@ impl Engine {
         crate::logger::flush(Duration::from_secs(3));
     }
 
+    /// Running diagnostics for live_now.js (`health`): the dashboard shows progress and refetches health.js when `v`
+    /// changes.
+    fn health_state(&self) -> serde_json::Value {
+        let sess = self.health.session();
+        serde_json::json!({
+            "v": crate::health::VERSION.load(Ordering::Relaxed),
+            "capacity": self.health.capacity_armed.map(|t| serde_json::json!({"since": t, "session": sess.map(|(dis, drop, e, secs)| serde_json::json!({"discharging": dis, "drop": drop, "mwh": e, "secs": secs})), "need": crate::health::CAPACITY_MIN_DROP})),
+            "resistance": self.ir_test.as_ref().filter(|(_, s)| !s.load(Ordering::Relaxed)).map(|(t, _)| serde_json::json!({"since": t, "secs": crate::health::ir_test_secs()})),
+            "import": self.import_running.load(Ordering::Relaxed),
+        })
+    }
+
+    fn on_health_test(&mut self, name: &str) {
+        let cfg = self.sh.cfg();
+        let now = now_unix();
+        log_info!("Battery health: '{name}' requested");
+        let note = |summary: String| crate::health::Rec::Test { ts: now, name: name.to_string(), ok: true, summary, data: serde_json::json!({"state":"started"}) };
+        match name {
+            "snapshot" => { self.health.force_snapshot(); self.health_snapshot_req = true; }
+            "capacity" => {
+                if self.health.capacity_armed.is_none() {
+                    self.health.capacity_armed = Some(now);
+                    let r = note("Capacity check started: use the laptop on battery as usual; the result arrives after a discharge of 15 % or more (expires in 14 days).".into());
+                    let c = cfg.clone(); self.disk.run(move |x| x.health_add(vec![r], &c, None, true));
+                }
+            }
+            "resistance" => {
+                if self.ir_test.as_ref().map_or(true, |(_, s)| s.load(Ordering::Relaxed)) {
+                    let stop = Arc::new(AtomicBool::new(false));
+                    self.ir_test = Some((now, stop.clone()));
+                    crate::health::spawn_resistance_test(cfg.clone(), self.disk.clone(), stop);
+                }
+            }
+            "import" => {
+                if !self.import_running.swap(true, Ordering::Relaxed) { crate::health::spawn_import(cfg.clone(), self.disk.clone(), self.import_running.clone()); }
+            }
+            "cancel" => {
+                let mut what = vec![];
+                if self.health.capacity_armed.take().is_some() { what.push("capacity"); }
+                if let Some((_, s)) = self.ir_test.take() { if !s.swap(true, Ordering::Relaxed) { what.push("resistance"); } }
+                if !what.is_empty() {
+                    let r = crate::health::Rec::Test { ts: now, name: "cancel".into(), ok: true, summary: format!("Cancelled: {} check", what.join(" and ")), data: serde_json::Value::Null };
+                    let c = cfg.clone(); self.disk.run(move |x| x.health_add(vec![r], &c, None, true));
+                }
+            }
+            _ => {}
+        }
+        // a finished resistance test sets its flag itself
+        if self.ir_test.as_ref().map_or(false, |(_, s)| s.load(Ordering::Relaxed)) && name != "resistance" { self.ir_test = None; }
+    }
+
     /// Handle one message from the ctl thread.  Returns true when the next full cycle should run NOW.
     fn on_ctl(&mut self, c: Ctl) -> bool {
         match c {
+            Ctl::HealthTest(name) => { self.on_health_test(&name); return name == "snapshot"; }
             Ctl::PollNow => {
                 log_info!("⟳ Poll now requested from the dashboard");
                 for p in self.plugs.iter_mut() { if !p.switching { p.last_poll = None; } }
@@ -496,6 +557,7 @@ impl Engine {
                 "hold": match self.holds[(p.index as usize).saturating_sub(1).min(1)] { Some(true) => "on", Some(false) => "off", None => "auto" },
                 "always_on": self.keepon[(p.index as usize).saturating_sub(1).min(1)].state().label() })).collect::<Vec<_>>(),
             "disk_ok": self.disk.busy_for().map_or(true, |d| d < disk_stuck()),
+            "health": self.health_state(),
         });
         let body = doc.to_string().replace('\u{2028}', "\\u2028").replace('\u{2029}', "\\u2029");
         let path = cfg.log_dir.join("live_now.js");
@@ -538,6 +600,17 @@ impl Engine {
                 log_warn!("[BT-W702] Battery status unavailable (GetSystemPowerStatus failed) — smart charging paused");
                 self.batt_warned = true;
             }
+        }
+        // v2.5 battery health: passive observation only (no extra load, no extra device calls)
+        if let Some(b) = batt.as_ref().filter(|b| cfg.battery_enabled && !b.unknown()) {
+            let mut recs = self.health.feed(crate::health::Sample { ts, pct: b.pct as f32, ac: b.ac, charging: b.charging, d: self.detail }, cfg.poll_secs as u32);
+            let mut force = recs.iter().any(|r| matches!(r, crate::health::Rec::Test { .. }));
+            if std::mem::take(&mut self.health_snapshot_req) {
+                recs.push(crate::health::snapshot_test(ts, b.pct, b.ac, &self.detail));
+                force = true;
+            }
+            let (c, d) = (cfg.clone(), self.detail);
+            self.disk.run(move |x| x.health_add(recs, &c, Some(d), force));
         }
         if let Some(b) = &batt {
             self.batt_warned = false;
@@ -1391,6 +1464,27 @@ impl Engine {
 
 /// Disk-thread work (workers.rs): runs on the `disk` thread, which is the single writer of the data files.
 impl DiskCtx {
+    /// v2.5: append battery-health records and (re)publish health.js — at most once a minute unless `force`
+    /// (a diagnostic result) — so the analysis runs only when its input changed.
+    pub fn health_add(&mut self, recs: Vec<crate::health::Rec>, cfg: &Config, current: Option<crate::status::BattDetail>, force: bool) {
+        let db = self.health.get_or_insert_with(|| crate::health::Db::load(&cfg.log_dir));
+        if !recs.is_empty() {
+            match db.append(recs) {
+                Ok(n) if n > 0 => self.health_dirty = true,
+                Ok(_) => {}
+                Err(e) => crate::logger::log_limited(crate::logger::Level::Warn, "health-write", Duration::from_secs(3600), &format!("[BT-S407] cannot write battery_health.jsonl: {e}")),
+            }
+        }
+        if !(self.health_dirty || force) { return; }
+        if !force && self.health_pub.map_or(false, |t| t.elapsed() < Duration::from_secs(60)) { return; }
+        let db = self.health.as_ref().unwrap();
+        let report = crate::health::analyse(db, now_unix(), current.as_ref().filter(|d| d.full_mwh.is_some()));
+        match crate::live::write_replace(&cfg.log_dir.join(crate::health::REPORT_JS), &crate::health::to_js(&report)) {
+            Ok(()) => { self.health_dirty = false; crate::health::VERSION.fetch_add(1, Ordering::Relaxed); }
+            Err(e) => crate::logger::log_limited(crate::logger::Level::Warn, "health-js", Duration::from_secs(3600), &format!("[BT-S407] cannot write health.js: {e}")),
+        }
+        self.health_pub = Some(Instant::now());
+    }
     /// Free-space guard for the log drive: every 10 minutes; alert (at most every 6 h, via alerts::raise) below the limit.
     pub fn disk_check(&mut self, cfg: &Config) {
         if cfg.low_disk_mb == 0 || self.last_disk_check.map_or(false, |t| t.elapsed() < Duration::from_secs(600)) { return; }

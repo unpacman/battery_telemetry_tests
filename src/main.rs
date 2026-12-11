@@ -27,6 +27,7 @@ mod control;
 mod engine;
 mod errcodes;
 mod export;
+mod health;
 mod history;
 mod keepon;
 mod maint;
@@ -155,6 +156,7 @@ fn main() {
         "import" => cmd_import(&args, &pos[1..], flag("--dry-run"), flag("--force")),
         "import-cloud" => cmd_import_cloud(&args, &pos[1..], flag("--dry-run")),
         "cloud" => cmd_cloud(&args),
+        "health" => cmd_health(&args, &pos[1..]),
         "report" => cmd_report(&args, pos.get(1).map(|s| s.as_str())),
         "plug-enable" => {
             let n = pos.get(1).and_then(|v| v.parse::<usize>().ok()).unwrap_or(0);
@@ -186,6 +188,7 @@ const HELP: &str = "battery_telemetry <command> [--config path]
   plug-enable <1|2> [--force]   keepon pause <min>|resume|status
   import <history.json> [--dry-run] [--force]   report [out.csv]   (daily summary)
   import-cloud <bt_cloudstats.json> [--dry-run]   cloud   (list the stored Tuya-cloud history per device)
+  health [report|json|import [battery-report.xml]|test snapshot|capacity|resistance|import|cancel]
   explain [BT-Xnnn|--markdown]   gen-demo [days]     version   (tray icon preview: battery_tray.exe --png <pct> <out.png>)
 Docs: README.md (users)  DEVELOPER.md (developers, error-code table)\n";
 
@@ -343,6 +346,39 @@ fn cmd_stop() -> i32 {
     }
     #[cfg(not(windows))]
     { eprintln!("stop is Windows-only (headless: create <log_dir>/STOP)"); 1 }
+}
+
+/// v2.5 battery health.  `report`/`json` analyse the stored history locally (read-only); `import <xml>` appends a
+/// saved Windows battery report; `test <name>` / `import` without a file ask the running service.
+fn cmd_health(args: &[String], pos: &[&String]) -> i32 {
+    let cfg = match load_cfg(args) { Ok(c) => c, Err(e) => fatal(&e) };
+    let current = || if cfg.battery_enabled { battery::read_detail().filter(|d| d.full_mwh.is_some()) } else { None };
+    let ask = |name: &str| -> i32 {
+        if !health::valid_test(name) { eprintln!("unknown test '{name}'. Tests: {}", health::TESTS.iter().map(|t| t.0).collect::<Vec<_>>().join(", ")); return 2; }
+        let p = cfg.log_dir.join("control").join(health::REQUEST);
+        match std::fs::write(&p, name) {
+            Ok(()) => { println!("Requested '{name}' from the service. Results appear in the dashboard (Health) and in `battery_telemetry health`."); 0 }
+            Err(e) => { eprintln!("ERROR: cannot write {}: {e}", p.display()); 1 }
+        }
+    };
+    match pos.first().map(|s| s.as_str()).unwrap_or("report") {
+        "report" => { print!("{}", health::render_text(&health::analyse(&health::Db::load(&cfg.log_dir), timeutil::now_unix(), current().as_ref()))); 0 }
+        "json" => { println!("{}", health::analyse(&health::Db::load(&cfg.log_dir), timeutil::now_unix(), current().as_ref())); 0 }
+        "import" => match pos.get(1) {
+            None => ask("import"),
+            Some(f) => {
+                let rep = match std::fs::read(f).map_err(|e| e.to_string()).and_then(|b| health::parse_windows_report(&String::from_utf8_lossy(&b))) { Ok(r) => r, Err(e) => { eprintln!("ERROR: {e}"); return 1; } };
+                let recs = health::import_records(&rep, timeutil::now_unix());
+                let mut db = health::Db::load(&cfg.log_dir);
+                match db.append(recs) {
+                    Ok(n) => { println!("Imported {} new record(s) ({} history entries in the report).", n.saturating_sub(1), rep.history.len()); 0 }
+                    Err(e) => { eprintln!("ERROR: {e}"); 1 }
+                }
+            }
+        },
+        "test" => ask(pos.get(1).map(|s| s.as_str()).unwrap_or("")),
+        other => { eprintln!("unknown health command '{other}' (report | json | import [file] | test <name>)"); 2 }
+    }
 }
 
 fn cmd_status(args: &[String]) -> i32 {

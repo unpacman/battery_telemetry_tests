@@ -8,8 +8,15 @@ name: ci
 #   publish          release/** branches only: pushes the tested zip to the `dist` branch + a GitHub Release
 on:
   push:
-    branches: [main, dev, 'release/**']
+    branches: [main, dev, 'release/**', 'v[0-9]*']
+  # nightly regression run of the development branch (catches toolchain / runner-image drift)
+  schedule:
+    - cron: '17 21 * * *'
   workflow_dispatch:
+# a newer push to the same branch cancels the older run, so no runner is left busy on a superseded commit
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/heads/release/') }}
 permissions:
   contents: read
 env:
@@ -25,9 +32,9 @@ jobs:
     steps:
       - name: Checkout (sha256 repo; actions/checkout cannot fetch it)
         shell: bash
-        env: { TOKEN: "${{ github.token }}" }
+        env: { TOKEN: "${{ github.token }}", BRANCH: "${{ github.event_name == 'schedule' && 'dev' || github.ref_name }}" }
         run: |
-          git clone --depth 1 --branch "${GITHUB_REF_NAME}" "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" src_checkout
+          git clone --depth 1 --branch "${BRANCH}" "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" src_checkout
           shopt -s dotglob; mv src_checkout/* . ; rmdir src_checkout
           git log -1 --format='%H %s'
       - name: Parse every PowerShell script (PS 7 and Windows PowerShell 5.1)
@@ -78,6 +85,14 @@ jobs:
           & $e --version; & $e check-config --config config.ini; & $e explain BT-S406 | Select-Object -First 3
           & $e config migrate --dry-run --config config.ini
           if ($LASTEXITCODE -ne 0) { exit 1 }
+          # v2.5 battery health on Windows: import a report fixture into a scratch log folder, then analyse it
+          $d = Join-Path $env:RUNNER_TEMP 'bt_health'; New-Item -ItemType Directory -Force "$d/logs/control" | Out-Null
+          "[DAEMON]`r`nlog_directory = $d/logs`r`n[SMART_PLUG_1]`r`nenabled = false`r`n[SMART_PLUG_2]`r`nenabled = false`r`n[SMART_CHARGING_AUTOMATION]`r`nenabled = false`r`n" | Set-Content "$d/c.ini"
+          & $e health import tests/fixtures/battery-report.xml --config "$d/c.ini"; if ($LASTEXITCODE -ne 0) { exit 1 }
+          & $e health report --config "$d/c.ini"; if ($LASTEXITCODE -ne 0) { exit 1 }
+          $j = (& $e health json --config "$d/c.ini") | ConvertFrom-Json
+          "health from fixture: trend $($j.trend.pct_per_year) %/yr, quality $($j.quality.score)"
+          if ($j.series.Count -lt 90 -or $null -eq $j.trend.pct_per_year) { 'health analysis on Windows failed'; exit 1 }
       - name: Package
         id: pkg
         shell: pwsh
@@ -95,9 +110,9 @@ jobs:
     steps:
       - name: Checkout (sha256 repo)
         shell: bash
-        env: { TOKEN: "${{ github.token }}" }
+        env: { TOKEN: "${{ github.token }}", BRANCH: "${{ github.event_name == 'schedule' && 'dev' || github.ref_name }}" }
         run: |
-          git clone --depth 1 --branch "${GITHUB_REF_NAME}" "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" src_checkout
+          git clone --depth 1 --branch "${BRANCH}" "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" src_checkout
           shopt -s dotglob; mv src_checkout/* . ; rmdir src_checkout
           git clone --depth 1 --branch baseline/v2.3.0 "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" /c/baseline
       - uses: actions/cache@v4
@@ -138,9 +153,9 @@ jobs:
     steps:
       - name: Checkout (sha256 repo)
         shell: bash
-        env: { TOKEN: "${{ github.token }}" }
+        env: { TOKEN: "${{ github.token }}", BRANCH: "${{ github.event_name == 'schedule' && 'dev' || github.ref_name }}" }
         run: |
-          git clone --depth 1 --branch "${GITHUB_REF_NAME}" "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" src_checkout
+          git clone --depth 1 --branch "${BRANCH}" "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" src_checkout
           shopt -s dotglob; mv src_checkout/* . ; rmdir src_checkout
       - uses: actions/setup-python@v5
         with: { python-version: '3.12' }
@@ -157,7 +172,7 @@ jobs:
       - name: E2E suites (mocks on loopback)
         run: |
           set +e
-          for t in e2e_alwayson e2e e2e_failsafe e2e_keepon e2e_hold e2e_net_isolation hostile_plug plug_enable e2e_fast e2e_resume e2e_rescue e2e_maint e2e_fallback e2e_backfill e2e_backfill_cli exporter_e2e menu_check dashboard_e2e; do
+          for t in e2e_health e2e_alwayson e2e e2e_failsafe e2e_keepon e2e_hold e2e_net_isolation hostile_plug plug_enable e2e_fast e2e_resume e2e_rescue e2e_maint e2e_fallback e2e_backfill e2e_backfill_cli exporter_e2e menu_check dashboard_e2e; do
             echo "=== $t"
             timeout 900 python3 tests/$t.py > "e2e_$t.log" 2>&1; rc=$?
             grep -E "FAIL" "e2e_$t.log" | head -20
