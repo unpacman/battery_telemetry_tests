@@ -547,10 +547,14 @@ impl Engine {
         let Some((st, plugs)) = &self.last_live else { return };
         let b = if cfg.battery_enabled { battery::read() } else { None };
         let (valid, pct, ac, charging) = match &b { Some(b) if !b.unknown() => (true, b.pct, b.ac, b.charging), _ => (st.battery_valid, st.pct, st.ac, st.charging) };
+        // v2.5 live view: refresh the fast-changing battery figures (rate, voltage, charge, ETA) every pulse, not only
+        // every poll cycle.  One driver query; no disk access.  Falls back to the last cycle's values.
+        let d = if valid && cfg.battery_enabled { battery::read_detail().unwrap_or(self.detail) } else { self.detail };
         let (apply, config_error) = crate::live::ui_get(&self.ui);
         let doc = serde_json::json!({
             "v": 1, "ts": now_unix() as u64, "nonce": self.nonce, "cycle": st.ts,
-            "battery": { "valid": valid, "pct": pct, "ac": ac, "charging": charging },
+            "battery": { "valid": valid, "pct": pct, "ac": ac, "charging": charging, "rate_mw": d.rate_mw, "voltage_mv": d.voltage_mv, "rate_mah": d.rate_mah(),
+                "cap_mwh": d.cap_mwh, "cap_mah": d.cap_mah(), "eta_min": d.eta_minutes(charging) },
             "keep_on_paused_until": st.keep_on_paused_until,
             "apply": apply, "config_error": config_error,
             "plugs": plugs.iter().map(|p| serde_json::json!({ "index": p.index, "online": p.online, "checked": p.checked, "relay": p.relay, "power_w": p.power_w,

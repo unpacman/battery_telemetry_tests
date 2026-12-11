@@ -227,8 +227,10 @@ pub mod stats {
         let mut s = Vec::with_capacity(n * (n - 1) / 2);
         for i in 0..n { for j in i + 1..n { let dx = x[j] - x[i]; if dx.abs() > 1e-9 { s.push((y[j] - y[i]) / dx); } } }
         if s.len() < 2 { return None; }
-        sort(&mut s);
-        let slope = quantile(&s, 0.5);
+        // O(N) selections instead of a full sort of the N = n(n-1)/2 pairwise slopes
+        let kth = |v: &mut Vec<f64>, k: usize| -> f64 { let k = k.min(v.len() - 1); *v.select_nth_unstable_by(k, |a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal)).1 };
+        let len = s.len();
+        let slope = if len % 2 == 1 { kth(&mut s, len / 2) } else { (kth(&mut s, len / 2 - 1) + kth(&mut s, len / 2)) / 2.0 };
         let nf = n as f64;
         let var_s = nf * (nf - 1.0) * (2.0 * nf + 5.0) / 18.0;
         let c = 1.96 * var_s.sqrt();
@@ -242,7 +244,16 @@ pub mod stats {
             sigma = (res.iter().map(|r| r * r).sum::<f64>() / nf).sqrt();
         }
         let xc = median(x);
-        Some(Fit { slope, intercept, lo: s[m1.min(s.len() - 1)], hi: s[m2.min(s.len() - 1)], sigma, n, xc, yc: intercept + slope * xc })
+        let (lo, hi) = (kth(&mut s, m1), kth(&mut s, m2));
+        Some(Fit { slope, intercept, lo, hi, sigma, n, xc, yc: intercept + slope * xc })
+    }
+
+    /// Bin a long series to at most `max` points (median of consecutive points per bin) so the O(n²) Theil–Sen stays
+    /// cheap on years of daily data; fewer points also widens the confidence interval honestly rather than narrowing it.
+    pub fn thin(x: &[f64], y: &[f64], max: usize) -> (Vec<f64>, Vec<f64>) {
+        if x.len() <= max { return (x.to_vec(), y.to_vec()); }
+        let k = x.len().div_ceil(max);
+        x.chunks(k).zip(y.chunks(k)).map(|(a, b)| (median(a), median(b))).unzip()
     }
 
     /// Ordinary least squares: (intercept, slope, sse).
@@ -517,7 +528,7 @@ pub fn ir_from_samples(s: &[(f64, u32, i32)]) -> Option<(f64, f64, usize)> {
 
 /// One day of health observations.
 #[derive(Clone, Copy, Debug)]
-pub struct Point { pub day: f64, pub pct: f64, pub src: u8, pub design: u32, pub full: u32 }
+pub struct Point { pub day: f64, pub pct: f64, pub src: u8, pub design: u32, pub full: u32, pub cover: f64 }
 
 /// Thresholds used for the readiness verdict and projections (percent of design capacity).  80 % is the common
 /// "end of first life" definition used by laptop makers and IEEE 1625-style warranties; below 60 % runtime loss is
@@ -538,10 +549,15 @@ pub fn daily_series(recs: &[Rec]) -> (Vec<Point>, Vec<f64>) {
     let mut changes = vec![];
     let mut last_design: Option<u32> = None;
     let mut obs: Vec<(u32, u32, u32, u8, bool)> = vec![];
+    let mut cover: std::collections::BTreeMap<i64, f64> = BTreeMap::new();
     for r in recs {
         match r {
             Rec::Snap { ts, full, design, .. } => obs.push((*ts, *full, *design, 0, false)),
-            Rec::Win { ts, te, full, design, changed, .. } => obs.push((ts + (te - ts) / 2, *full, *design, 1, *changed)),
+            Rec::Win { ts, te, full, design, changed, .. } => {
+                obs.push((ts + (te - ts) / 2, *full, *design, 1, *changed));
+                let c = cover.entry(day_of(ts + (te - ts) / 2) as i64).or_insert(1.0);
+                *c = c.max(((te - ts) as f64 / DAY).clamp(1.0, 31.0));
+            }
             _ => {}
         }
     }
@@ -558,7 +574,7 @@ pub fn daily_series(recs: &[Rec]) -> (Vec<Point>, Vec<f64>) {
         let (v, src) = if !drv.is_empty() { (drv, 0) } else if !win.is_empty() { (win, 1) } else { return None };
         let m = stats::median(&v.iter().map(|x| x.0).collect::<Vec<_>>());
         let last = v.last().unwrap();
-        Some(Point { day: d as f64, pct: m, src, design: last.2, full: last.1 })
+        Some(Point { day: d as f64, pct: m, src, design: last.2, full: last.1, cover: if src == 0 { 1.0 } else { cover.get(&d).copied().unwrap_or(1.0) } })
     }).collect();
     (pts, changes)
 }
@@ -590,22 +606,22 @@ pub fn analyse(db: &Db, now: u32, current: Option<&BattDetail>) -> Value {
         if out_mask[i] { anomalies.push(json!({"day":date(p.day),"ts":(p.day*DAY) as u64,"kind":"outlier","detail":format!("{:.1} % is far from the surrounding days (excluded from the trend)", p.pct),"value":r1(p.pct)})); }
     }
     let pts: Vec<Point> = all_pts.iter().enumerate().filter(|(i, _)| !out_mask[*i]).map(|(_, p)| *p).collect();
-    let x: Vec<f64> = pts.iter().map(|p| p.day).collect();
-    let y: Vec<f64> = pts.iter().map(|p| p.pct).collect();
+    let x_all: Vec<f64> = pts.iter().map(|p| p.day).collect();
+    let y_all: Vec<f64> = pts.iter().map(|p| p.pct).collect();
     // day-to-day scatter from first differences: unaffected by the trend and by isolated steps
-    let noise_all = if y.len() >= 6 {
-        let d: Vec<f64> = y.windows(2).map(|w| w[1] - w[0]).collect();
+    let noise_all = if y_all.len() >= 6 {
+        let d: Vec<f64> = y_all.windows(2).map(|w| w[1] - w[0]).collect();
         let m = stats::mad(&d) / std::f64::consts::SQRT_2;
         if m > 1e-6 { m } else { (d.iter().map(|v| v * v).sum::<f64>() / d.len() as f64).sqrt() / std::f64::consts::SQRT_2 }
     } else { f64::NAN };
     let mut steps = vec![];
     for i in 3..pts.len().saturating_sub(2) {
         if pts[i].day - pts[i - 1].day > 14.0 { continue; }
-        let pre = stats::median(&y[i - 3..i]);
-        let post = stats::median(&y[i..(i + 3).min(y.len())]);
+        let pre = stats::median(&y_all[i - 3..i]);
+        let post = stats::median(&y_all[i..(i + 3).min(y_all.len())]);
         let jump = post - pre;
         let thr = (4.0 * if noise_all.is_finite() { noise_all } else { 0.5 }).max(2.0);
-        if jump.abs() >= thr && (y[i] - y[i - 1]).abs() >= thr * 0.6 && steps.last().map_or(true, |&j: &usize| i - j > 3) {
+        if jump.abs() >= thr && (y_all[i] - y_all[i - 1]).abs() >= thr * 0.6 && steps.last().map_or(true, |&j: &usize| i - j > 3) {
             steps.push(i);
             let kind = if jump > 0.0 { "recalibration" } else { "step_drop" };
             let detail = if jump > 0.0 { format!("+{jump:.1} points overnight: the gauge re-learned its capacity (common after a full charge/discharge); not a real gain") }
@@ -618,7 +634,8 @@ pub fn analyse(db: &Db, now: u32, current: Option<&BattDetail>) -> Value {
     // ── data quality
     let n = pts.len();
     let span = if n >= 2 { pts[n - 1].day - pts[0].day } else { 0.0 };
-    let coverage = if span > 0.0 { n as f64 / (span + 1.0) } else { 0.0 };
+    // share of days in the span that some reading describes (a weekly Windows-report entry covers its week)
+    let coverage = if span > 0.0 { (pts.iter().map(|p| p.cover).sum::<f64>() / (span + 1.0)).min(1.0) } else { 0.0 };
     let drv_n = pts.iter().filter(|p| p.src == 0).count();
     let win_n = n - drv_n;
     let mut q_factors = vec![];
@@ -636,6 +653,9 @@ pub fn analyse(db: &Db, now: u32, current: Option<&BattDetail>) -> Value {
     if now_cyc.is_none() && cyc_hist.is_empty() { notes.push("This battery does not report a cycle count, so cycle-based figures are unavailable.".into()); }
     if let Some(d) = now_design { if d < 4400 { notes.push("The design capacity is small enough that the driver may be reporting mAh instead of mWh; percentages are unaffected.".into()); } }
 
+    // fits use at most 400 points (weekly medians beyond that): same answer within noise, a fraction of the work
+    let (x, y) = stats::thin(&x_all, &y_all, 400);
+    let n_fit = x.len();
     // ── trend (whole series) and per-window rates
     let per_year = |f: &stats::Fit| (r2(f.slope * YEAR_DAYS), r2(f.lo * YEAR_DAYS), r2(f.hi * YEAR_DAYS));
     let fit_all = if n >= 8 && span >= 14.0 { stats::theil_sen(&x, &y) } else { None };
@@ -650,23 +670,24 @@ pub fn analyse(db: &Db, now: u32, current: Option<&BattDetail>) -> Value {
     };
     let mut rates = vec![];
     for (label, w) in [("30 days", 30.0), ("90 days", 90.0), ("180 days", 180.0), ("1 year", 365.0), ("all data", f64::INFINITY)] {
-        let idx: Vec<usize> = (0..n).filter(|&i| today - x[i] <= w).collect();
+        let idx: Vec<usize> = (0..n_fit).filter(|&i| today - x[i] <= w).collect();
+        let days_in = x_all.iter().filter(|d| today - **d <= w).count();
         let sp = idx.last().zip(idx.first()).map(|(l, f)| x[*l] - x[*f]).unwrap_or(0.0);
-        let enough = idx.len() >= 8 && sp >= (w.min(span.max(1.0)) * 0.5).max(14.0);
+        let enough = idx.len() >= 8.min(n_fit) && days_in >= 8 && sp >= (w.min(span.max(1.0)) * 0.5).max(14.0);
         let v = if enough { stats::theil_sen(&idx.iter().map(|&i| x[i]).collect::<Vec<_>>(), &idx.iter().map(|&i| y[i]).collect::<Vec<_>>()) } else { None };
         rates.push(match v {
-            Some(f) => { let (s, lo, hi) = per_year(&f); json!({"window":label,"pct_per_year":s,"ci":[lo,hi],"n":idx.len(),"kind":"estimated"}) }
-            None => json!({"window":label,"n":idx.len(),"kind":"estimated","detail":"not enough data in this window"}),
+            Some(f) => { let (s, lo, hi) = per_year(&f); json!({"window":label,"pct_per_year":s,"ci":[lo,hi],"n":days_in,"kind":"estimated"}) }
+            None => json!({"window":label,"n":days_in,"kind":"estimated","detail":"not enough data in this window"}),
         });
     }
 
     // ── onset and acceleration
     let mut onset = Value::Null;
     if n >= 8 {
-        let first_max = stats::median(&y[..n.min(5)]);
+        let first_max = stats::median(&y[..n_fit.min(5)]);
         let w = 5usize;
         let mut found = None;
-        for i in w..n { let m = stats::median(&y[i + 1 - w..=i]); if first_max - m >= 1.5 { found = Some(i + 1 - w); break; } }
+        for i in w..n_fit { let m = stats::median(&y[i + 1 - w..=i]); if first_max - m >= 1.5 { found = Some(i + 1 - w); break; } }
         onset = match found {
             Some(i) => json!({"kind":"estimated","day":date(x[i]),"ts":(x[i]*DAY) as u64,"detail":format!("Health first stayed ≥ 1.5 points below its starting level ({:.1} %) around this date", first_max)}),
             None if first_max < 97.0 => json!({"kind":"estimated","day":Value::Null,"detail":format!("Already at {:.1} % when records begin ({}): degradation started before the data.", first_max, date(x[0]))}),
@@ -683,19 +704,19 @@ pub fn analyse(db: &Db, now: u32, current: Option<&BattDetail>) -> Value {
     }
     let mut accel = Value::Null;
     let mut recent_from = 0usize;
-    if n >= 24 && span >= 60.0 {
-        if let Some(b) = stats::breakpoint(&x, &y, (n / 8).max(8)) {
+    if n_fit >= 24 && span >= 60.0 {
+        if let Some(b) = stats::breakpoint(&x, &y, (n_fit / 8).max(8)) {
             let (s1, s2) = (b.s1 * YEAR_DAYS, b.s2 * YEAR_DAYS);
             let sig = b.dbic > 6.0;
             let kind = if sig && s2 < s1 - 1.0 && s2 < -1.0 && s2 < s1 * 1.5 { "accelerating" } else if sig && s2 > s1 + 1.0 && s1 < -1.0 { "slowing" } else { "steady" };
-            if sig { recent_from = b.idx; }
+            if kind != "steady" { recent_from = b.idx; }
             accel = json!({"kind":"estimated","verdict":kind,"since":date(b.x),"ts":(b.x*DAY) as u64,"before_pct_per_year":r2(s1),"after_pct_per_year":r2(s2),"evidence_dbic":r1(b.dbic),
                 "detail": match kind { "accelerating" => format!("Degradation sped up around {}: {:.1} → {:.1} %/year", date(b.x), s1, s2), "slowing" => format!("Degradation slowed around {}: {:.1} → {:.1} %/year", date(b.x), s1, s2), _ => "No significant change in the rate of degradation.".into() }});
             if kind != "steady" { events.push(json!({"day":date(b.x),"ts":(b.x*DAY) as u64,"kind":kind,"detail":accel["detail"].clone()})); }
         }
     }
     // a recalibration step after the breakpoint resets the reference level too
-    if let Some(&s) = steps.last() { if n - s >= 12 && pts[n - 1].day - pts[s].day >= 30.0 { recent_from = recent_from.max(s); } }
+    if let Some(&s) = steps.last() { if n - s >= 12 && pts[n - 1].day - pts[s].day >= 30.0 { let k = x.iter().position(|d| *d >= pts[s].day).unwrap_or(0); recent_from = recent_from.max(k); } }
 
     // ── projections
     let (xr, yr) = (&x[recent_from..], &y[recent_from..]);
@@ -807,7 +828,7 @@ pub fn analyse(db: &Db, now: u32, current: Option<&BattDetail>) -> Value {
     let mut milestones = vec![];
     for t in [95.0, 90.0, 85.0, 80.0, 75.0, 70.0, 65.0, 60.0] {
         if pts.first().map_or(false, |p| p.pct < t) { continue; }
-        if let Some(i) = (2..n).find(|&i| y[i] < t && y[i - 1] < t && y[i - 2] < t) { milestones.push(json!({"pct":t,"day":date(x[i-2]),"ts":(x[i-2]*DAY) as u64})); }
+        if let Some(i) = (2..n).find(|&i| y_all[i] < t && y_all[i - 1] < t && y_all[i - 2] < t) { milestones.push(json!({"pct":t,"day":date(x_all[i-2]),"ts":(x_all[i-2]*DAY) as u64})); }
     }
 
     // ── replacement readiness (a judgement built from the numbers above; the reasons are listed)
@@ -1330,6 +1351,6 @@ mod tests {
         let t = std::time::Instant::now();
         let r = analyse(&db, now(5 * 365), None);
         assert!(r["trend"]["pct_per_year"].is_number());
-        assert!(t.elapsed().as_millis() < 3000, "{:?}", t.elapsed());
+        assert!(t.elapsed().as_millis() < 1500, "{:?}", t.elapsed());
     }
 }

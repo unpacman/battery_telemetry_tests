@@ -151,6 +151,116 @@ code,.mono{font-family:Consolas,"Cascadia Mono",monospace;font-size:12px;backgro
 pre.cmd{background:var(--card2);border:1px solid var(--line);padding:9px 11px;border-radius:9px;overflow:auto;font:12px Consolas,monospace;white-space:pre-wrap;word-break:break-all;user-select:all}
 @media(max-width:900px){header{padding:10px 14px}section.page{padding:16px 12px 60px}.pill{white-space:normal}.tile b{font-size:18px}#pc1 .grid,#pc2 .grid{grid-template-columns:repeat(auto-fit,minmax(90px,1fr))!important}nav{width:58px}.tab span,.brand span{display:none}.setwrap{grid-template-columns:1fr}.snav{position:static;flex-direction:row;flex-wrap:wrap}.srow{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* ═════ v2.5 visual system: "field instrument" — warm paper, ink, hairline rules, DIN-style figures ═════ */
+:root{--bg:#efece4;--side:#e7e3d8;--card:#fbfaf6;--card2:#f3f0e8;--fg:#1d1b17;--mut:#6c675b;--line:#d9d3c4;--acc:#b4470e;--acc2:#f6e3d6;
+--b:#0f6f68;--w1:#b45309;--w2:#6d3fc0;--v:#0e7490;--i:#be185d;--on:#2f7d32;--off:#b3261e;--warn:#b7791f;--gap:rgba(179,38,30,.10);--shadow:none;
+--fig:"Bahnschrift","DIN Alternate","Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;--mono:"Cascadia Mono",Consolas,monospace;
+--k-rep:#0f6f68;--k-der:#4b5563;--k-est:#b7791f;--k-pre:#6d3fc0}
+:root[data-theme=dark]{--bg:#131311;--side:#181816;--card:#1d1d1a;--card2:#24241f;--fg:#ebe7dc;--mut:#9b958a;--line:#34332d;--acc:#f0913f;--acc2:#3a2a1c;
+--b:#3cc4b4;--w1:#f2a93b;--w2:#b49cff;--v:#4cc3db;--i:#f472b6;--on:#7bc96f;--off:#ff7a6b;--warn:#f2c14e;--gap:rgba(255,122,107,.12);--shadow:none;
+--k-rep:#3cc4b4;--k-der:#b6b0a3;--k-est:#f2c14e;--k-pre:#b49cff}
+body{font:13.5px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;letter-spacing:.003em}
+nav{width:228px;background:var(--side);border-right:1px solid var(--line);padding:16px 12px;gap:1px;overflow:auto}
+.brand{font-family:var(--fig);font-weight:600;font-size:16px;letter-spacing:.02em;padding:2px 8px 16px}
+.brand svg{color:var(--acc)}
+.ngrp{font:600 10.5px/1 var(--fig);letter-spacing:.14em;text-transform:uppercase;color:var(--mut);padding:14px 10px 6px;opacity:.85}
+.tab{border-radius:4px;padding:7px 10px;font-weight:500;color:var(--fg);opacity:.78;position:relative}
+.tab:hover{background:var(--card2);opacity:1}
+.tab.on{background:var(--card);opacity:1;color:var(--fg);box-shadow:inset 3px 0 0 var(--acc)}
+.tab kbd{margin-left:auto;font:10.5px var(--mono);color:var(--mut);opacity:.7}
+header{background:var(--bg);border-bottom:1px solid var(--line);padding:14px 28px 12px}
+header h1{font-family:var(--fig);font-size:21px;font-weight:600;letter-spacing:.01em}
+.pill{border-radius:3px;background:var(--card);font-family:var(--fig);letter-spacing:.03em}
+.btn{border-radius:4px;background:var(--card);border-color:var(--line);font-weight:500}
+.btn:hover{border-color:var(--fg);color:var(--fg)}
+.btn.pri{background:var(--fg);border-color:var(--fg);color:var(--bg)}.btn.pri:hover{color:var(--bg);filter:none;opacity:.9}
+section.page{padding:24px 28px 70px}
+.wrap{max-width:1280px}
+h2.t{display:flex;align-items:center;gap:12px;font:600 11px/1 var(--fig);letter-spacing:.16em;color:var(--mut);margin:30px 0 12px}
+h2.t::after{content:"";flex:1;height:1px;background:var(--line)}
+.card{border-radius:6px;border-color:var(--line);background:var(--card);box-shadow:none}
+.card h3{font-family:var(--fig);font-weight:600;font-size:14px;letter-spacing:.01em}
+.tile{border-radius:5px;background:var(--card);box-shadow:none;border-color:var(--line)}
+.tile span{font:600 10.5px/1.2 var(--fig);letter-spacing:.12em}
+.tile b{font-family:var(--fig);font-weight:500;font-size:23px;letter-spacing:.01em}
+.badge{border-radius:3px;font-family:var(--fig);letter-spacing:.04em}
+.seg{border-radius:4px;background:var(--card)}.seg button.on{background:var(--fg);color:var(--bg)}
+.chips .chip{border-radius:3px}.chips .chip.on{background:var(--fg);border-color:var(--fg);color:var(--bg)}
+.lg{border-radius:3px}.hsb,.vsb{border-radius:3px}.hsb .th,.vsb .th{background:var(--fg);opacity:.35;border-radius:2px}
+th{font-family:var(--fig);letter-spacing:.1em}
+.health{border-radius:6px;gap:0;padding:0;overflow:hidden}
+.hc{border-radius:0;border:0;border-right:1px solid var(--line);background:none;padding:11px 14px}
+.hc:last-child{border-right:0}.hc.bad{background:rgba(179,38,30,.07)}.hc.warn{background:rgba(183,121,31,.08)}
+.toast{border-radius:4px;border-left-width:3px}.applybar{border-radius:6px;border-color:var(--fg)}
+#tip{border-radius:4px;background:#1d1b17;color:#efece4}
+.eyebrow{display:block;font:600 10.5px/1.2 var(--fig);letter-spacing:.14em;text-transform:uppercase;color:var(--mut)}
+.kind{display:inline-flex;align-items:center;gap:5px;font:600 10px/1 var(--fig);letter-spacing:.1em;text-transform:uppercase;padding:3px 6px;border-radius:2px;border:1px solid currentColor;vertical-align:middle;white-space:nowrap}
+.kind.rep{color:var(--k-rep)}.kind.der{color:var(--k-der)}.kind.est{color:var(--k-est)}.kind.pre{color:var(--k-pre)}.kind.asm{color:var(--acc)}
+/* ── live view ── */
+.lv-top{display:grid;grid-template-columns:minmax(300px,1.25fr) minmax(300px,1.15fr) minmax(240px,.9fr);gap:14px;margin-bottom:14px}
+@media(max-width:1150px){.lv-top{grid-template-columns:1fr 1fr}.lv-sess{grid-column:1/-1}}
+@media(max-width:760px){.lv-top{grid-template-columns:1fr}}
+.lv-hd{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:6px}
+.fresh{display:inline-flex;align-items:center;gap:6px;font:11px var(--mono);color:var(--mut)}
+.fresh i{width:7px;height:7px;border-radius:50%;background:var(--mut)}.fresh.ok i{background:var(--on)}.fresh.stale i{background:var(--warn)}.fresh.dead i{background:var(--off)}
+.lv-big{display:flex;align-items:flex-end;gap:16px;margin:2px 0 12px}
+.lv-big b{font:500 64px/0.9 var(--fig);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.lv-state{font-family:var(--fig);font-size:15px;font-weight:600}
+.lv-eta{color:var(--mut);font-size:12.5px;margin-top:2px}
+.track{position:relative;height:30px;margin:18px 0 8px}
+.track .rail{position:absolute;left:0;right:0;top:9px;height:12px;border:1px solid var(--line);border-radius:2px;background:repeating-linear-gradient(90deg,transparent 0 calc(10% - 1px),var(--line) calc(10% - 1px) 10%)}
+.track .win{position:absolute;top:9px;height:12px;background:var(--acc2);opacity:.9}
+.track .fill{position:absolute;left:0;top:12px;height:6px;background:var(--b);transition:width .6s ease}
+.track .fill.chg{background:var(--on)}.track .fill.low{background:var(--off)}
+.track .mk{position:absolute;top:2px;bottom:2px;width:0;border-left:1.5px solid var(--fg)}
+.track .mk span{position:absolute;top:-14px;transform:translateX(-50%);font:10px var(--mono);color:var(--mut);white-space:nowrap}
+.track .mk.em{border-color:var(--off)}.track .mk.off{border-color:var(--on)}
+.lv-next{font-size:12.5px;padding:9px 11px;margin-top:14px;border-left:3px solid var(--acc);background:var(--card2)}
+.lv-next b{font-family:var(--fig);font-weight:600}
+.flow{width:100%;height:auto;display:block}
+.flow .node rect{fill:var(--card2);stroke:var(--line)}.flow .node text{fill:var(--fg);font:600 11px var(--fig);letter-spacing:.04em}
+.flow .node .v{font:500 15px var(--fig);fill:var(--fg)}.flow .node .s{font:10px var(--mono);fill:var(--mut)}
+.flow path.w{fill:none;stroke:var(--line);stroke-width:2.5}
+.flow path.w.live{stroke:var(--acc);stroke-dasharray:6 6;animation:flow 1.2s linear infinite}
+.flow path.w.rev{animation-direction:reverse}
+@keyframes flow{to{stroke-dashoffset:-12}}
+.lv-sess dl{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:8px 0 0;font-size:13px}
+.lv-sess dt{color:var(--mut)}.lv-sess dd{margin:0;font-family:var(--fig);font-weight:500;font-variant-numeric:tabular-nums;text-align:right}
+.g5{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+.ticker{list-style:none;margin:0;padding:0;max-height:220px;overflow:auto}
+.ticker li{display:grid;grid-template-columns:72px 1fr;gap:12px;padding:6px 2px;border-bottom:1px dashed var(--line);font-size:12.5px}
+.ticker li:last-child{border-bottom:0}.ticker time{font:11.5px var(--mono);color:var(--mut)}
+.ticker li.new{animation:tick 1.6s ease-out}@keyframes tick{from{background:var(--acc2)}to{background:transparent}}
+/* ── health page ── */
+.hp-hero{display:grid;grid-template-columns:1.1fr 1.3fr 1fr;gap:0;padding:0}
+@media(max-width:1000px){.hp-hero{grid-template-columns:1fr}}
+.hp-hero>div{padding:18px 20px;border-right:1px solid var(--line)}.hp-hero>div:last-child{border-right:0}
+.hp-fig>b{display:block;font:500 58px/1 var(--fig);letter-spacing:-.02em;margin:8px 0 6px}
+.hp-fig small,.hp-verdict small{color:var(--mut);display:block}
+.hp-verdict>b{display:block;font:600 24px/1.1 var(--fig);margin:8px 0 8px}
+.hp-verdict ul{margin:0;padding-left:16px;font-size:12.5px}.hp-verdict li{margin:2px 0}
+.lvl0 b{color:var(--on)}.lvl1 b{color:var(--warn)}.lvl2 b,.lvl3 b{color:var(--off)}
+.meter{height:8px;border:1px solid var(--line);border-radius:2px;margin:10px 0 6px;position:relative;background:var(--card2)}
+.meter i{position:absolute;left:0;top:0;bottom:0;background:var(--fg)}
+.hp-kinds{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:12px 0 0;font-size:12px;color:var(--mut)}
+.hchart svg{width:100%;display:block}
+.hchart .ax text{font:10.5px var(--mono);fill:var(--mut)}.hchart .grid line{stroke:var(--line)}
+.hchart .thr line{stroke:var(--off);stroke-dasharray:4 4;opacity:.7}.hchart .thr text{font:10px var(--fig);fill:var(--off);letter-spacing:.06em}
+.hchart .ser{fill:none;stroke:var(--b);stroke-width:2}.hchart .win{fill:var(--card);stroke:var(--b);stroke-width:1.3}
+.hchart .est{fill:var(--k-est)}.hchart .out{stroke:var(--off);stroke-width:1.6}
+.hchart .band{fill:var(--k-pre);opacity:.13}.hchart .proj{fill:none;stroke:var(--k-pre);stroke-width:1.8;stroke-dasharray:6 5}
+.hchart .ev line{stroke:var(--acc);stroke-width:1.2}.hchart .now line{stroke:var(--fg);stroke-dasharray:2 3;opacity:.5}
+.hchart .hov circle{fill:var(--fg)}.hchart .hov line{stroke:var(--fg);opacity:.3}
+.hp-tbl td.n{text-align:right;font-family:var(--fig)}
+.evl{list-style:none;margin:0;padding:0;max-height:300px;overflow:auto}
+.evl li{padding:7px 0;border-bottom:1px dashed var(--line);font-size:12.5px;display:grid;grid-template-columns:90px 1fr;gap:10px}
+.evl li time{font:11.5px var(--mono);color:var(--mut)}.evl b{font-family:var(--fig);font-weight:600}
+.diag{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px;margin-bottom:12px}
+.diag .dt{border:1px solid var(--line);border-radius:5px;padding:12px;display:flex;flex-direction:column;gap:8px;background:var(--card2)}
+.diag .dt b{font-family:var(--fig);font-weight:600}.diag .dt small{color:var(--mut);flex:1}
+.diag .dt.run{border-color:var(--acc)}.diag .dt .st{font:11px var(--mono);color:var(--acc)}
+.qf li{display:grid;grid-template-columns:18px 1fr auto;gap:8px;padding:4px 0;font-size:12.5px}.qf{list-style:none;margin:0;padding:0}
+.qf .pt{font:11px var(--mono);color:var(--mut)}
 </style></head><body>
 <nav id="nav" aria-label="Sections"></nav>
 <main>
@@ -167,6 +277,7 @@ pre.cmd{background:var(--card2);border:1px solid var(--line);padding:9px 11px;bo
  <div id="cfgerr" role="alert" style="display:none;margin:0 24px 8px;padding:10px 14px;border-radius:10px;border:1px solid var(--off);background:var(--card2);white-space:pre-wrap"></div>
  <div id="thinnote" class="note" style="display:none;margin:0 24px 6px"></div>
  <section class="page" id="p-overview"></section>
+ <section class="page" id="p-health"></section>
  <section class="page" id="p-battery"></section>
  <section class="page" id="p-plugs"></section>
  <section class="page" id="p-energy"></section>
@@ -492,16 +603,19 @@ function idxRange(w){const lo=lower(w[0]);let hi=lower(w[1]+1)-1;return[lo,Math.
 
 /* ───────── navigation ───────── */
 const ICON={overview:'<path d="M3 12l9-8 9 8M5 10v10h5v-6h4v6h5V10"/>',battery:'<rect x="2" y="7" width="18" height="10" rx="2"/><path d="M22 11v2M6 10v4M10 10v4"/>',plugs:'<path d="M9 2v6M15 2v6M6 8h12v3a6 6 0 0 1-12 0zM12 17v5"/>',energy:'<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',cloud:'<path d="M7 18a5 5 0 1 1 1-9.9A6 6 0 0 1 19 11a3.5 3.5 0 0 1-1 7z"/>',explorer:'<path d="M3 3v18h18M7 15l4-5 3 3 5-7"/>',alerts:'<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"/>',settings:'<circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3 1a7 7 0 0 0-2-1.2L14 3h-4l-.4 2.7a7 7 0 0 0-2 1.2l-2.3-1-2 3.4 2 1.5a7 7 0 0 0 0 2.4l-2 1.5 2 3.4 2.3-1a7 7 0 0 0 2 1.2L10 21h4l.4-2.7a7 7 0 0 0 2-1.2l2.3 1 2-3.4-2-1.5c.1-.4.1-.8.1-1.2z"/>'};
-const TABS=[["overview","Overview","Live status of the battery and both plugs: charge level, charge/discharge rate in mAh, plug power, and manual plug control."],
-["battery","Battery","Detailed battery health and history: capacity, wear, cycles, discharge and charge rates over any period."],
+const TABS=[["overview","Live","Live instrument panel: battery level and direction, what smart charging does next and when, power flow, this session, plug control and recent activity."],
+["health","Battery health","Capacity and wear over time, degradation rate with confidence, projections with ranges, anomalies, data quality and user-run diagnostics."],
+["battery","Battery history","Battery percentage history with discharge and charge rates over any period."],
 ["plugs","Plugs","History of each smart plug: power, voltage, current, switch events and offline periods."],
 ["energy","Energy & cost","Daily and monthly electricity use of the plugs, with cost, combining local measurements and imported Smart Life cloud statistics."],
 ["cloud","Cloud history","Everything imported from the Smart Life / Tuya cloud: monthly, daily and hourly statistics, totals and the device event log."],
 ["explorer","Explorer","Free-form charts of all recorded data with overlay/stacked views, any time range, and CSV/PNG export."],
 ["alerts","Alerts","History of everything the service raised: plug unreachable, low battery watchdog, config errors, sleep warnings. Newest first."],
 ["settings","Settings","Every configurable option, grouped and explained. Nothing changes until you press Apply."]];
+const NAVG=[["Now",["overview"]],["Battery",["health","battery"]],["Power",["plugs","energy","cloud"]],["Analysis",["explorer"]],["System",["alerts","settings"]]];
+ICON.health='<path d="M3 12h4l2-5 4 10 2-5h6"/>';ICON.overview='<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/>';
 $("#nav").innerHTML='<div class="brand"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'+ICON.battery+'</svg><span>Battery Telemetry</span></div>'+
- TABS.map(t=>'<button class="tab" data-t="'+t[0]+'"'+tipA(t[2])+'><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">'+ICON[t[0]]+'</svg><span>'+t[1]+'</span></button>').join("")+
+ NAVG.map(g=>'<div class="ngrp">'+g[0]+'</div>'+g[1].map(k=>{const t=TABS.find(x=>x[0]===k),i=TABS.indexOf(t)+1;return'<button class="tab" data-t="'+t[0]+'"'+tipA(t[2]+"\nShortcut: "+i)+'><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">'+ICON[t[0]]+'</svg><span>'+t[1]+'</span><kbd>'+i+'</kbd></button>'}).join("")).join("")+
  '<span class="sp"></span><div class="note" style="padding:0 10px" id="ver"></div>';
 $("#ver").textContent="v"+BOOT.version;if(TH){const n=$("#thinnote");n.style.display="block";n.textContent="ℹ To keep this page fast, data older than 14 days is shown in "+(TH.bucket/60)+"-minute steps ("+TH.from.toLocaleString()+" readings in total; every switch and offline period is kept). The recorded files are complete: CSV export from the command line (export) has everything."}
 const built={};
@@ -540,6 +654,7 @@ let lastFull=0,lastTray=0,fullTs=0;
 function pull(full){if(pulling)return pulling;pulling=(async()=>{try{
  delete window.BT_NOW;const nowUrl=BOOT.liveUrl.replace(/live\.js$/,"live_now.js");
  const okNow=await loadScript(nowUrl),N2=okNow?window.BT_NOW:null;
+ if(N2&&N2.health){hstate=N2.health;if(N2.health.v!==hver){const first=hver<0;hver=N2.health.v;if(!first||!HR||built.health)loadHealth().then(()=>{if(tab==="health"&&built.health)REFRESH.health()})}}
  const need=full||!live||!N2||N2.nonce!==live.nonce||(N2.cycle!=null?N2.cycle>fullTs:(N2.ts-fullTs)>=Math.max(5,(live.poll_secs||30)-2))||Date.now()-lastFull>120000;
  if(need){delete window.BT_LIVE;const jobs=[loadScript(BOOT.liveUrl)];const tr=Date.now()-lastTray>60000||full;if(tr){delete window.BT_TRAY;jobs.push(loadScript(BOOT.trayUrl))}
   const [a]=await Promise.all(jobs);lastFull=Date.now();if(tr){lastTray=Date.now();tray=window.BT_TRAY||tray}
@@ -553,7 +668,7 @@ function mergeNow(L,N){if(!L||!N||N.nonce!==L.nonce||!(N.ts>=L.ts))return;L.ts=N
  (N.plugs||[]).forEach(q=>{const p=(L.plugs||[]).find(x=>x.index===q.index);if(p){Object.assign(p,{online:q.online,checked:q.checked,relay:q.relay,power_w:q.power_w,hold:q.hold});if(q.always_on){if(p.always_on&&typeof p.always_on==="object")p.always_on.state=q.always_on;else p.always_on={state:q.always_on}}}});
  if(N.disk_ok!=null){L.health=L.health||{};L.health.disk_ok=N.disk_ok}}
 function cfgErr(){const e=$("#cfgerr"),m=live&&live.config_error;if(!e)return;if(m){e.style.display="block";e.textContent="⚠ config.ini has an error and was NOT applied — the previous settings are still active.\n"+m+"\nFix the file (Tools ▾ → Edit config.ini); the previous version is kept as config.ini.bak."}else e.style.display="none"}
-function onLive(){pillUpdate();cfgErr();histBar();if(tab==="overview"&&built.overview)REFRESH.overview();if(tab==="settings"&&built.settings)REFRESH.settings();if(tab==="alerts"&&built.alerts)REFRESH.alerts();if(built.battery&&tab==="battery")batteryNow();checkApplyResult();requestAnimationFrame(revalidateTip)}
+function onLive(){pillUpdate();cfgErr();histBar();if(tab==="overview"&&built.overview)REFRESH.overview();if(tab==="settings"&&built.settings)REFRESH.settings();if(tab==="alerts"&&built.alerts)REFRESH.alerts();if(built.battery&&tab==="battery")batteryNow();if(built.health&&tab==="health")renderDiag();checkApplyResult();requestAnimationFrame(revalidateTip)}
 /* NOTE: the Battery/Plugs/Energy/Cloud/Explorer tabs show recorded history, which does not change on a live tick; only the "Battery health (now)" card does. Rebuilding their charts every few seconds used to reset zoom, pins and hover. */
 function pillUpdate(){const p=$("#livepill"),t=$("#livetxt");p.className="pill";
  if(!liveOn()){p.classList.add("warn");t.textContent="Live updates off";return}
@@ -576,32 +691,260 @@ $("#refresh").onclick=async()=>{const b=$("#refresh");if(b.disabled)return;b.dis
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&liveOn())pull()});
 
 /* ───────── OVERVIEW ───────── */
-const HOLDS=[["auto","Automatic","Smart charging / keep-on rules control this plug as configured."],["on","Hold ON","Switch it ON now and keep it ON: no automatic rule (smart charging, keep-on, emergency, sleep) may switch it again until you set it back to Automatic."],["off","Hold OFF","Switch it OFF now and keep it OFF: no automatic rule may switch it again until you set it back to Automatic. Warning: if this is the charger plug the laptop will not be charged automatically; you will get an alert if the battery becomes critical."]];
+/* ───────── LIVE (v2.5 redesign) ─────────
+   One instrument panel answering, at a glance: how much charge, which way it is going and how fast, what the
+   automation will do next and when, where the power is flowing, and whether everything is healthy.  Every number
+   says how fresh it is.  Rendering only touches text/attributes that changed (no rebuilds, no flicker). */
+const HOLDS=[["auto","Automatic","Smart charging / keep-on rules control this plug as configured."],["on","Hold ON","Switch it ON now and keep it ON: no automatic rule (smart charging, keep-on, emergency, sleep) may switch it again until you set it back to Automatic."],["off","Hold OFF","Switch it OFF now and keep it OFF: no automatic rule may switch it again until you set it back to Automatic. Watch the battery level if this is the charger plug."]];
 const BUILD={},REFRESH={};
 const DR=BOOT.config["VISUALIZER.default_range"]||"24h";
+const KIND={rep:["Reported","Read from the battery or plug as-is: this app did not compute it."],der:["Derived","Simple arithmetic on reported values (for example full ÷ design capacity)."],est:["Estimated","Computed by this app from many observations; comes with a range or a confidence level."],pre:["Predicted","An extrapolation into the future; always shown with a range and a reliability grade."],asm:["Assessment","A judgement built from the figures shown, with its reasons listed."]};
+const kindTag=k=>'<span class="kind '+k+'"'+tipA(KIND[k][1])+'>'+KIND[k][0]+'</span>';
+const tickerEv=[];let tickPrev=null;
+function tick(t,txt){tickerEv.unshift({t,txt,n:1});if(tickerEv.length>60)tickerEv.length=60}
+/* detect changes between two live snapshots: the ticker is built from what actually happened, not from guesses */
+function diffLive(a,b){if(!a||!b)return;const t=b.ts||Date.now()/1e3,ba=a.battery||{},bb=b.battery||{};
+ if(ba.ac!==bb.ac&&bb.ac!=null)tick(t,bb.ac?"Charger power connected":"Charger power disconnected — running on battery");
+ else if(ba.charging!==bb.charging&&bb.charging!=null)tick(t,bb.charging?"Battery started charging":"Battery stopped charging");
+ (b.plugs||[]).forEach(p=>{const q=(a.plugs||[]).find(x=>x.index===p.index);if(!q)return;
+  if(q.relay!==p.relay&&p.relay!=null)tick(t,p.name+" switched "+(p.relay?"ON":"OFF"));
+  if(q.online!==p.online&&q.checked)tick(t,p.name+(p.online?" is reachable again":" stopped answering"));
+  if((q.hold||"auto")!==(p.hold||"auto"))tick(t,p.name+": "+(p.hold==="auto"?"back to automatic":"held "+String(p.hold).toUpperCase()));
+  const sa=aoState(q),sb=aoState(p);if(sa&&sb&&sa!==sb&&sb!=="unknown")tick(t,p.name+": Always-On "+sb)})}
+function ringStats(){const rg=live&&live.ring||[];if(rg.length<2)return null;const n=rg.length,last=rg[n-1];
+ /* current mode run: same sign of rate, no gap > 10 min */
+ const sg=r=>r[2]==null?0:r[2]<-50?-1:r[2]>50?1:0,mode=sg(last);let s=n-1;
+ while(s>0&&sg(rg[s-1])===mode&&rg[s][0]-rg[s-1][0]<=600)s--;
+ let e=0,pk=0;for(let i=s+1;i<n;i++){const dt=rg[i][0]-rg[i-1][0];if(rg[i][2]!=null&&rg[i-1][2]!=null){e+=(Math.abs(rg[i][2])+Math.abs(rg[i-1][2]))/2*dt/3600;pk=Math.max(pk,Math.abs(rg[i][2]))}}
+ /* recent load (last 15 min) for the ETA range */
+ const rec=rg.filter(r=>r[0]>=last[0]-900&&r[2]!=null).map(r=>Math.abs(r[2])).sort((a,b)=>a-b);
+ const q=p=>rec.length?rec[Math.min(rec.length-1,Math.floor(p*(rec.length-1)))]:null;
+ /* %/h slope over the last 10 min (least squares on the percentage) */
+ const w=rg.filter(r=>r[0]>=last[0]-600&&r[1]!=null);let slope=null;
+ if(w.length>=3){const mx=w.reduce((a,r)=>a+r[0],0)/w.length,my=w.reduce((a,r)=>a+r[1],0)/w.length;let sxy=0,sxx=0;w.forEach(r=>{sxy+=(r[0]-mx)*(r[1]-my);sxx+=(r[0]-mx)**2});if(sxx>0)slope=sxy/sxx*3600}
+ return{mode,start:rg[s][0],secs:last[0]-rg[s][0],dp:(last[1]!=null&&rg[s][1]!=null)?last[1]-rg[s][1]:null,wh:e/1000,avgW:(last[0]-rg[s][0])>0?e/((last[0]-rg[s][0])/3600)/1000:null,peakW:pk/1000,p25:q(.25),p75:q(.75),slope}}
+function etaRange(b,st){if(!b||b.cap_mwh==null||!st||st.p25==null||st.p25<300)return null;
+ const left=b.charging?(b.full_mwh||0)-b.cap_mwh:b.cap_mwh;if(left<=0)return null;
+ return[Math.round(left/st.p75*60),Math.round(left/st.p25*60)]}
+function flowSVG(){const nm=names();
+ const node=(id,x,y,w,label)=>'<g class="node" id="'+id+'" transform="translate('+x+','+y+')"><title>'+esc(label)+'</title><rect width="'+w+'" height="54" rx="3"/><text x="10" y="17">'+esc(label.length>15?label.slice(0,14)+"…":label)+'</text><text class="v" x="10" y="38" id="'+id+'-v">–</text><text class="s" x="'+(w-8)+'" y="38" text-anchor="end" id="'+id+'-s"></text></g>';
+ return'<svg class="flow" viewBox="0 0 420 200" role="img" aria-label="Power flow between mains, plugs, laptop and battery">'+
+  '<path class="w" id="fw-1" d="M70 47 H130"/><path class="w" id="fw-2" d="M250 47 H300"/><path class="w" id="fw-3" d="M360 74 V126"/><path class="w" id="fw-4" d="M70 153 H130"/><path class="w" id="fw-5" d="M250 153 H300"/>'+
+  node("fn-wall",0,20,70,"MAINS")+node("fn-p1",130,20,120,nm[0])+node("fn-lap",300,20,120,"LAPTOP")+node("fn-bat",300,126,120,"BATTERY")+
+  node("fn-wall2",0,126,70,"MAINS")+node("fn-p2",130,126,120,nm[1])+'<g class="node" transform="translate(300,126)"></g></svg>'}
+function txt(id,s){const e=document.getElementById(id);if(e&&e.textContent!==s)e.textContent=s}
+function cls(id,c,on){const e=document.getElementById(id);if(e)e.classList.toggle(c,!!on)}
 BUILD.overview=function(){
  const p=$("#p-overview");
- p.innerHTML='<div class="wrap"><div class="card health" id="o-health" role="status" aria-live="polite"></div><div class="card"><div class="hero"><div class="gauge"'+tipA("Battery charge level. The ring turns amber below the low-battery threshold and green while charging. Source: the Windows battery driver, refreshed every polling cycle.")+'><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" fill="none" stroke="var(--line)" stroke-width="10"/><circle id="ring" cx="60" cy="60" r="52" fill="none" stroke="var(--acc)" stroke-width="10" stroke-linecap="round" stroke-dasharray="326.7" stroke-dashoffset="326.7" style="transition:stroke-dashoffset .6s,stroke .3s"/></svg><div class="c"><b id="o-pct">–</b><span id="o-state">waiting…</span></div></div>'+
- '<div style="flex:1;min-width:260px"><div class="grid g4" id="o-tiles"></div></div></div></div>'+
- '<h2 class="t">Smart plugs</h2><div class="grid g2" id="o-plugs"></div>'+
- '<h2 class="t">Live graphs</h2><div class="grid g2"><div class="card"><h3>Battery level &amp; charge rate <i style="color:var(--b)">Battery %</i><i style="color:var(--i)">Rate mAh/h</i></h3><div id="o-ch1"></div></div><div class="card"><h3>Plug power <i style="color:var(--w1)" id="o-l1"></i><i style="color:var(--w2)" id="o-l2"></i></h3><div id="o-ch2"></div></div></div>'+
- '<div class="note" id="o-note"></div></div>';
- const T=[["rate","Charge / discharge rate","Current battery current expressed in mAh per hour: positive = charging, negative = discharging. Computed as power (mW) ÷ battery voltage (V), exactly like the PureBattery add-on. It follows the real load, so it jumps with CPU/screen use. Needs a battery that reports its rate to Windows; shows – otherwise."],
- ["pw","Battery power","Power flowing into (+) or out of (−) the battery, in watts, as reported by the battery driver. While discharging this is what the laptop is drawing."],
- ["volt","Battery voltage","Battery pack voltage reported by the driver. Together with power it gives the mAh rate."],
- ["eta","Time remaining","Estimated time until empty (on battery) or until full (charging), from the current rate and remaining capacity. It changes with load, so treat it as a guide."],
- ["cap","Charge now","Charge currently stored, in mAh (mWh ÷ voltage)."],
- ["full","Full-charge capacity","What the battery holds when full today. Shrinks as the battery ages."],
- ["design","Design capacity","What the battery held when new (factory rating)."],
- ["health","Battery health","Full-charge capacity ÷ design capacity. Below ~80 % the battery is considered worn."],
- ["cyc","Charge cycles","Number of full charge/discharge cycles the battery reports (not all laptops report it)."]];
+ p.innerHTML='<div class="wrap live"><div class="lv-top">'+
+  '<div class="card lv-batt"><div class="lv-hd"><span class="eyebrow">Battery</span><span class="fresh" id="o-fresh"'+tipA("How old the battery reading is. The service reads the battery every polling cycle and writes a small status file every 5 s; this page re-reads it on its own.")+'><i></i><span></span></span></div>'+
+  '<div class="lv-big"><b id="o-pct"'+tipA("Battery charge level reported by Windows.")+'>–</b><div><div class="lv-state" id="o-state">waiting…</div><div class="lv-eta" id="o-eta"></div></div></div>'+
+  '<div class="track" id="o-track"'+tipA("Charge level on a 0–100 % scale. The shaded band is the smart-charging window: the charger plug switches ON at the left marker and OFF at the right one; the red marker is the emergency level.")+'><div class="rail"></div><div class="win" id="o-win"></div><div class="fill" id="o-fill"></div><div class="mk em" id="o-mem"><span></span></div><div class="mk" id="o-mon"><span></span></div><div class="mk off" id="o-moff"><span></span></div></div>'+
+  '<div class="lv-next" id="o-next"></div></div>'+
+  '<div class="card lv-flow"><div class="lv-hd"><span class="eyebrow">Power flow</span><span class="fresh" id="o-ffresh"><i></i><span></span></span></div>'+flowSVG()+'</div>'+
+  '<div class="card lv-sess"><div class="lv-hd"><span class="eyebrow" id="o-sesst">This session</span>'+kindTag("est")+'</div><dl id="o-sess"></dl><div class="note" id="o-hstate"></div></div></div>'+
+  '<div class="card health" id="o-health" role="status" aria-live="polite"></div>'+
+  '<h2 class="t">Battery detail</h2><div class="grid g5" id="o-tiles"></div>'+
+  '<h2 class="t">Smart plugs</h2><div class="grid g2" id="o-plugs"></div>'+
+  '<div class="grid g2" style="margin-top:14px"><div><h2 class="t" style="margin-top:16px">Recent activity</h2><div class="card"><ol class="ticker" id="o-ticker"></ol></div></div>'+
+  '<div><h2 class="t" style="margin-top:16px">Alerts</h2><div class="card"><ol class="ticker" id="o-alerts"></ol></div></div></div>'+
+  '<h2 class="t">Live graphs</h2><div class="grid g2"><div class="card"><h3>Battery level &amp; charge rate <i style="color:var(--b)">Battery %</i><i style="color:var(--i)">Rate mAh/h</i></h3><div id="o-ch1"></div></div><div class="card"><h3>Plug power <i style="color:var(--w1)" id="o-l1"></i><i style="color:var(--w2)" id="o-l2"></i></h3><div id="o-ch2"></div></div></div>'+
+  '<div class="note" id="o-note"></div></div>';
+ const T=[["rate","Charge rate","Battery current in mAh per hour: positive = charging, negative = discharging (power ÷ voltage). Follows the real load."],
+ ["pw","Battery power","Power into (+) or out of (−) the battery, in watts, reported by the battery driver."],
+ ["volt","Voltage","Battery pack voltage reported by the driver."],
+ ["eta","Time remaining","Until empty (on battery) or full (charging), from the current rate. See the range under the big number for a load-aware estimate."],
+ ["cap","Charge now","Charge stored right now, in mAh (mWh ÷ voltage)."],
+ ["full","Full charge","What the battery holds when full today (the gauge's own learned value)."],
+ ["design","Design","What the battery held when new (factory rating)."],
+ ["health","Health","Full-charge ÷ design capacity. See the Battery health page for the trend, projections and their reliability."],
+ ["cyc","Cycles","Charge cycles reported by the battery (many laptops do not report it)."]];
  $("#o-tiles").innerHTML=T.map(t=>'<div class="tile"'+tipA(t[2])+'><span>'+t[1]+'</span><b id="t-'+t[0]+'">–</b><small id="s-'+t[0]+'"></small></div>').join("");
  $("#o-plugs").innerHTML=[1,2].map(n=>'<div class="card" id="pc'+n+'"><h3><span id="pn'+n+'"></span><span class="sp"></span><span id="pb'+n+'"></span></h3>'+
-  '<div class="grid" style="grid-template-columns:repeat(3,1fr);gap:10px;margin:6px 0 12px"><div class="tile"'+tipA("Power the plug is delivering to the connected device right now. Only metered plugs report it.")+'><span>Power</span><b id="pw'+n+'">–</b></div><div class="tile"'+tipA("Mains voltage measured by the plug.")+'><span>Voltage</span><b id="pv'+n+'">–</b></div><div class="tile"'+tipA("Current drawn through the plug.")+'><span>Current</span><b id="pi'+n+'">–</b></div></div>'+
-  '<div class="row"><span class="note"'+tipA("MANUAL SWITCH. Automatic = the configured rules decide. Hold ON / Hold OFF = you decide: the plug is switched immediately and then NO automatic rule (smart charging, always-on, emergency, sleep) will touch it until you choose Automatic again. The choice survives restarts. Same control as the taskbar icon's right-click menu.")+'>Manual control</span><div class="seg" id="hs'+n+'"'+tipA("Choose how this plug is controlled: Automatic, Hold ON or Hold OFF. Hover each button for details.")+'>'+HOLDS.map(h=>'<button data-h="'+h[0]+'"'+tipA(h[2])+'>'+h[1]+'</button>').join("")+'</div></div><div class="note" id="pt'+n+'"></div></div>').join("");
+  '<div class="grid" style="grid-template-columns:repeat(3,1fr);gap:10px;margin:6px 0 12px"><div class="tile"'+tipA("Power the plug is delivering right now. Only metered plugs report it.")+'><span>Power</span><b id="pw'+n+'">–</b></div><div class="tile"'+tipA("Mains voltage measured by the plug.")+'><span>Voltage</span><b id="pv'+n+'">–</b></div><div class="tile"'+tipA("Current drawn through the plug.")+'><span>Current</span><b id="pi'+n+'">–</b></div></div>'+
+  '<div class="row"><span class="note"'+tipA("MANUAL SWITCH. Automatic = the configured rules decide. Hold ON / Hold OFF = you decide: the plug is switched immediately and then NO automatic rule touches it until you choose Automatic again. Survives restarts. Same control as the taskbar menu.")+'>Manual control</span><div class="seg" id="hs'+n+'"'+tipA("Automatic, Hold ON or Hold OFF.")+'>'+HOLDS.map(h=>'<button data-h="'+h[0]+'"'+tipA(h[2])+'>'+h[1]+'</button>').join("")+'</div></div><div class="note" id="pt'+n+'"></div></div>').join("");
  [1,2].forEach(n=>$("#hs"+n).addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;sendSettings([["CONTROL.plug"+n+"_hold",b.dataset.h]],"Plug "+n+" → "+b.textContent)}));
- const c1=mkChart($("#o-ch1"),{key:"live_batt",group:"live",live:true,x:[],series:[],h:250,tip:"Live battery graph: hover for values, click to pin, wheel to zoom, drag to pan.",explain:"Blue = battery percentage (left axis, stepped because it changes in whole percent). Pink = charge(+) / discharge(−) rate in mAh per hour (right axis); above zero the battery is charging, below zero it is draining. The window picker above chooses how much recent history is shown; zooming or panning by hand overrides it."}),c2=mkChart($("#o-ch2"),{key:"live_plug",group:"live",live:true,x:[],series:[],h:250,tip:"Live plug power graph.",explain:"Watts measured by each smart plug. Both live graphs share the same time window and zoom: zoom one and the other follows, so you can line up a power change with a battery change."});
+ const c1=mkChart($("#o-ch1"),{key:"live_batt",group:"live",live:true,x:[],series:[],h:240,tip:"Live battery graph: hover for values, click to pin, wheel to zoom, drag to pan.",explain:"Teal = battery percentage (left axis, stepped because it changes in whole percent). Pink = charge(+) / discharge(−) rate in mAh per hour (right axis)."}),
+  c2=mkChart($("#o-ch2"),{key:"live_plug",group:"live",live:true,x:[],series:[],h:240,tip:"Live plug power graph.",explain:"Watts measured by each smart plug. Both live graphs share the same time window and zoom."});
  BUILD.overview.c=[c1,c2];REFRESH.overview()};
+function freshness(id,ts){const e=document.getElementById(id);if(!e)return;const age=live?Math.max(0,Date.now()/1e3-ts):1e9,lim=live?Math.max(30,(live.poll_secs||30)*3+10):30;
+ e.className="fresh "+(age<=lim?"ok":age<=lim*4?"stale":"dead");e.lastChild.textContent=live?(age<4?"just now":ago(age)+" ago"):"no data"}
+REFRESH.overview=function(){
+ setHTML($("#o-health"),healthHTML());
+ const b=live&&live.battery,ch=live&&live.charge||{},st=ringStats();
+ freshness("o-fresh",live?live.ts:0);freshness("o-ffresh",live?live.ts:0);
+ if(!live||!b||!b.valid){txt("o-state",live?"battery not reported":(liveErr?"no live data":"waiting…"));setNum($("#o-pct"),null,x=>x);txt("o-eta","");if(!live){liveEmptyNote();return}}
+ else{const pct=b.pct,low=pct<=(tray&&tray.settings?+tray.settings["TRAY.low_threshold"]:20);
+  setNum($("#o-pct"),pct,x=>Math.round(x)+"%");
+  txt("o-state",b.charging?"Charging":b.ac?"On AC · not charging":"On battery");
+  const f=$("#o-fill");f.style.width=pct+"%";f.classList.toggle("chg",!!b.charging);f.classList.toggle("low",!b.charging&&low);
+  const on=ch.effective_on!=null?ch.effective_on:ch.on_below,off=ch.off_above,em=ch.emergency;
+  const mk=(id,v,l)=>{const m=$("#"+id);if(v==null||!ch.enabled){m.style.display="none";return}m.style.display="";m.style.left=v+"%";m.firstChild.textContent=l+" "+v};
+  mk("o-mem",em,"!");mk("o-mon",on,"ON");mk("o-moff",off,"OFF");
+  const w=$("#o-win");if(ch.enabled&&on!=null&&off!=null){w.style.display="";w.style.left=on+"%";w.style.width=Math.max(0,off-on)+"%"}else w.style.display="none";
+  /* ETA: driver's instantaneous figure + a range from the last 15 min of load (estimate) */
+  const r=etaRange(b,st);
+  txt("o-eta",b.eta_min==null?(b.ac&&!b.charging?"plugged in":"time remaining unknown"):(b.charging?"full in ≈ ":"empty in ≈ ")+dur(b.eta_min)+(r&&Math.abs(r[1]-r[0])>4?" (range "+dur(r[0])+" – "+dur(r[1])+" at your recent load)":""));
+  /* what the automation does next, and roughly when */
+  let nx="";const cp=(live.plugs||[]).find(x=>x.charger),held=cp&&cp.hold&&cp.hold!=="auto";
+  if(!ch.enabled)nx="<b>Smart charging is off</b> — nothing switches the charger plug automatically.";
+  else if(held)nx="<b>Charger plug held "+String(cp.hold).toUpperCase()+"</b> — smart charging waits until you set it back to Automatic.";
+  else if(b.charging){const s=st&&st.slope>0.2?st.slope:null;nx="Next: <b>charger plug OFF at "+off+" %</b>"+(s&&pct<off?" — in about "+dur(Math.round((off-pct)/s*60))+" at the current charge rate":pct>=off?" — due now":"")}
+  else if(!b.ac){const s=st&&st.slope<-0.2?-st.slope:null;nx="Next: <b>charger plug ON at "+on+" %</b>"+(s&&pct>on?" — in about "+dur(Math.round((pct-on)/s*60))+" at the last 10 minutes' drain":pct<=on?" — due now":"")+(ch.margin?" (includes a +"+ch.margin+" gauge safety margin)":"")}
+  else nx="On AC and not charging: the charger plug stays as it is until the battery reaches the window.";
+  setHTML($("#o-next"),nx)}
+ if(b){const r=b.rate_mah,rt=$("#t-rate");setNum(rt,r,x=>(x>0?"+":x<0?"−":"")+th(Math.abs(x))+" mAh/h");rt.className=r>0?"pos":r<0?"neg":"";
+  txt("s-rate",r==null?"not reported":r>0?"charging":r<0?"discharging":"idle");
+  setNum($("#t-pw"),b.rate_mw==null?null:b.rate_mw/1000,x=>(x>0?"+":x<0?"−":"")+dec(Math.abs(x),1)+" W");
+  setNum($("#t-volt"),b.voltage_mv==null?null:b.voltage_mv/1000,x=>dec(x,2)+" V");
+  txt("t-eta",b.eta_min==null?"–":dur(b.eta_min));txt("s-eta",b.eta_min==null?"":b.charging?"until full":"until empty");
+  setNum($("#t-cap"),b.cap_mah,x=>th(x)+" mAh");setNum($("#t-full"),b.full_mah,x=>th(x)+" mAh");setNum($("#t-design"),b.design_mah,x=>th(x)+" mAh");
+  setNum($("#t-health"),b.health_pct,x=>Math.round(x)+" %");setNum($("#t-cyc"),b.cycles,x=>th(x));
+  if(b.cycles===0)b.cycles=null;[["cyc","cycles"],["design","design_mah"],["full","full_mah"],["health","health_pct"],["cap","cap_mah"],["volt","voltage_mv"],["pw","rate_mw"]].forEach(([id,k])=>{const t=$("#t-"+id);if(t)t.closest(".tile").style.display=b[k]==null?"none":""})}
+ /* power flow */
+ const pl=n=>live&&(live.plugs||[]).find(x=>x.index===n),P1=pl(1),P2=pl(2);
+ const pv=(pp)=>!pp?"–":!pp.online?"offline":pp.power_w!=null?dec(pp.power_w,1)+" W":pp.relay?"ON":"OFF";
+ txt("fn-p1-v",pv(P1));txt("fn-p1-s",P1?(P1.relay?"ON":"OFF"):"");txt("fn-p2-v",pv(P2));txt("fn-p2-s",P2?(P2.relay?"ON":"OFF"):"");
+ txt("fn-wall-v",P1&&P1.voltage_v!=null?dec(P1.voltage_v,0)+" V":"");txt("fn-wall2-v",P2&&P2.voltage_v!=null?dec(P2.voltage_v,0)+" V":"");
+ const bw=b&&b.rate_mw!=null?b.rate_mw/1000:null;txt("fn-bat-v",bw==null?"–":(bw>0?"+":bw<0?"−":"")+dec(Math.abs(bw),1)+" W");txt("fn-bat-s",b&&b.valid?b.pct+" %":"");
+ txt("fn-lap-v",b&&b.ac?(P1&&P1.power_w!=null?dec(P1.power_w,1)+" W in":"on AC"):bw!=null?dec(Math.abs(bw),1)+" W":"–");txt("fn-lap-s",b&&b.ac?"AC":"battery");
+ const live1=P1&&P1.relay&&P1.online&&b&&b.ac,live2=P2&&P2.relay&&P2.online&&(P2.power_w==null||P2.power_w>0.5);
+ cls("fw-1","live",live1);cls("fw-2","live",live1);cls("fw-3","live",bw!=null&&Math.abs(bw)>0.3);cls("fw-3","rev",bw!=null&&bw<0);cls("fw-4","live",live2);cls("fw-5","live",live2);
+ /* session */
+ if(st){txt("o-sesst",st.mode<0?"This discharge":st.mode>0?"This charge":"Since the last change");
+  setHTML($("#o-sess"),'<dt>Since</dt><dd>'+fmt(st.start).slice(11,16)+' ('+ago(st.secs)+')</dd><dt>Change</dt><dd>'+(st.dp==null?"–":(st.dp>0?"+":"")+st.dp+" %")+'</dd>'+
+   '<dt>Energy</dt><dd>'+dec(st.wh,1)+' Wh</dd><dt>Average</dt><dd>'+(st.avgW==null?"–":dec(st.avgW,1)+" W")+'</dd><dt>Peak</dt><dd>'+dec(st.peakW,1)+' W</dd>'+(st.slope!=null?'<dt>Last 10 min</dt><dd>'+(st.slope>0?"+":"")+dec(st.slope,1)+' %/h</dd>':''))}
+ else setHTML($("#o-sess"),'<dt>No samples yet</dt><dd></dd>');
+ const hs=hstate;let hl="";if(hs){if(hs.capacity)hl="Capacity check running"+(hs.capacity.session&&hs.capacity.session.discharging?": "+dec(hs.capacity.session.drop,0)+" of "+hs.capacity.need+" % discharged so far":": waiting for a discharge");if(hs.resistance)hl+=(hl?" · ":"")+"Resistance check running";if(hs.import)hl+=(hl?" · ":"")+"Importing the Windows battery report…"}
+ txt("o-hstate",hl);
+ /* plugs */
+ [1,2].forEach(n=>{const pp=pl(n);const card=$("#pc"+n);card.style.display=pp||hasPlug(n)?"":"none";if(!pp)return;
+  txt("pn"+n,pp.name);const tags=[];
+  let s=!pp.checked&&!pp.online?'<span class="badge">checking…</span>':!pp.online?'<span class="badge off">unreachable</span>':pp.relay?'<span class="badge on">ON</span>':'<span class="badge off">OFF</span>';
+  if(pp.hold&&pp.hold!=="auto")s+=' <span class="badge hold"'+tipA("Under MANUAL control: no automatic rule will switch it until you choose Automatic.")+'>HELD '+pp.hold.toUpperCase()+'</span>';
+  setHTML($("#pb"+n),s);
+  setNum($("#pw"+n),pp.power_w,x=>dec(x,1)+" W");setNum($("#pv"+n),pp.voltage_v,x=>dec(x,0)+" V");setNum($("#pi"+n),pp.current_ma,x=>th(x)+" mA");
+  $$("#hs"+n+" button").forEach(bn=>bn.classList.toggle("on",bn.dataset.h===(pp.hold||"auto")));
+  if(pp.charger)tags.push("smart-charging charger");if(pp.keep_on){const a=aoState(pp);tags.push("always-on"+(a&&AO[a]?": "+({on:"protected",restoring:"restoring now",unreachable:"unreachable, retrying",held:"manual",paused:"paused",disabled:"disabled",unknown:"checking"})[a]:""))}tags.push("checked every "+pp.poll_secs+" s");
+  txt("pt"+n,tags.join(" · ")+(pp.hold&&pp.hold!=="auto"?" · automatic rules are ignoring this plug":""))});
+ /* ticker + alerts */
+ if(tickPrev&&live&&tickPrev!==live)diffLive(tickPrev.snap,snapOf(live));tickPrev={snap:snapOf(live)};
+ setHTML($("#o-ticker"),tickerEv.length?tickerEv.slice(0,30).map(e=>'<li><time>'+fmt(e.t).slice(11,19)+'</time><span>'+esc(e.txt)+'</span></li>').join(""):'<li><time></time><span class="note">Changes seen while this page is open appear here (plug switching, charger connected, Always-On restores…).</span></li>');
+ const al=(live&&live.alerts||[]).slice(0,12);
+ setHTML($("#o-alerts"),al.length?al.map(a=>'<li><time>'+(a.ts?fmt(a.ts).slice(5,16):"")+'</time><span>'+esc(a.title||a.text||a.key||"")+'</span></li>').join(""):'<li><time></time><span class="note">No alerts.</span></li>');
+ const nm=names(),rg=live&&live.ring||[],x=rg.map(r=>r[0]),cs=BUILD.overview.c;
+ if(cs){cs[0]._o={x,gap:Math.max(120,(live?live.poll_secs:30)*4),h:240,series:[{y:rg.map(r=>r[1]),color:"--b",unit:"%",label:"Battery",dec:0,step:true,tip:"Battery charge level in percent."},{y:rg.map(r=>r[7]),color:"--i",unit:"mAh/h",label:"Rate",dec:0,axis:1,sign:true,tip:"Charge (+) or discharge (−) current in mAh per hour."}],ymin:0,ymax:100};
+  cs[1]._o={x,gap:Math.max(120,(live?live.poll_secs:30)*5),h:240,series:[{y:rg.map(r=>r[3]),color:"--w1",unit:"W",label:()=>nm[0],tip:"Power measured by plug 1."},{y:rg.map(r=>r[4]),color:"--w2",unit:"W",label:()=>nm[1],tip:"Power measured by plug 2."}]};
+  txt("o-l1",nm[0]);txt("o-l2",nm[1]);if(live&&live.ts!==BUILD.overview.drawnTs){BUILD.overview.drawnTs=live.ts;cs.forEach(c=>plot(c,c._o))}}
+ txt("o-note",liveOn()?"Everything on this page updates by itself every "+liveEvery()+" s while it is open; only a few hundred bytes are read per update.":"Live updates are switched off (Settings → Dashboard). Use Refresh to update once.")}
+function snapOf(L){return L?JSON.parse(JSON.stringify({ts:L.ts,battery:L.battery,plugs:(L.plugs||[]).map(p=>({index:p.index,name:p.name,relay:p.relay,online:p.online,checked:p.checked,hold:p.hold,keep_on:p.keep_on,always_on:p.always_on,charger:p.charger}))})):null}
+function liveEmptyNote(){txt("o-note","No live data yet. Check that the BatteryTelemetry service is running (taskbar menu → Restart monitoring service) and that this page can read "+BOOT.logDir+"\\live.js.")}
+
+/* ───────── BATTERY HEALTH (v2.5) ─────────
+   Source: BOOT.health (analysis embedded when the page was generated) refreshed from logs\health.js whenever the
+   service's health version (live_now.js → health.v) changes.  Everything shown carries its kind: reported / derived /
+   estimated / predicted / assessment.  The page never computes statistics itself; the service does, once per change. */
+let HR=BOOT.health||null,hver=-1,hstate=null,hLoading=null;
+async function loadHealth(){if(hLoading)return hLoading;hLoading=(async()=>{try{delete window.BT_HEALTH;if(await loadScript(BOOT.healthUrl)&&window.BT_HEALTH)HR=window.BT_HEALTH}finally{hLoading=null}})();return hLoading}
+const HP={per:store.get("h_per")||"all",proj:store.get("h_proj")!=="0",est:store.get("h_est")!=="0"};
+const dstr=t=>{const d=new Date(t*1000);return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())};
+const pctS=(v,k)=>v==null?"–":dec(v,k==null?1:k)+" %";
+const rateS=(v)=>v==null?"–":(v>0?"+":v<0?"−":"")+dec(Math.abs(v),1)+" %/yr";
+BUILD.health=function(){
+ const p=$("#p-health");
+ p.innerHTML='<div class="wrap"><div class="card hp-hero" id="h-hero"></div>'+
+  '<div class="hp-kinds">How to read this page: '+["rep","der","est","pre","asm"].map(k=>kindTag(k)+' <span>'+KIND[k][1].split(";")[0].split(":")[0]+'</span>').join(" ")+'</div>'+
+  '<h2 class="t">Capacity over time</h2><div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px"><div class="seg" id="h-per"'+tipA("Period shown on the chart. The projection always extends from today.")+'>'+[["90","3 months"],["182","6 months"],["365","1 year"],["all","All data"]].map(x=>'<button data-p="'+x[0]+'">'+x[1]+'</button>').join("")+'</div>'+
+  '<div class="chips" style="margin:0"><button class="chip" id="h-tproj"'+tipA("Show the projection: the dashed line is the most likely path, the shaded band its approximate 95 % range.")+'>Projection</button><button class="chip" id="h-test"'+tipA("Show capacity estimated from your own discharges (energy counted ÷ percentage used). Independent of the gauge's full-charge figure.")+'>Energy-based estimates</button></div></div>'+
+  '<div class="hchart" id="h-chart"></div><div class="readout" id="h-read"><span class="hint">Hover the chart for the value on any day.</span></div></div>'+
+  '<div class="grid g2" style="margin-top:14px"><div class="card"><h3>Degradation rate '+kindTag("est")+'</h3><div id="h-rates"></div></div><div class="card"><h3>Compared with earlier '+kindTag("der")+'</h3><div id="h-cmp"></div></div></div>'+
+  '<div class="grid g2" style="margin-top:14px"><div class="card"><h3>Projection '+kindTag("pre")+'<span class="sp"></span><span id="h-rel"></span></h3><div id="h-proj"></div></div><div class="card"><h3>Estimates from your usage '+kindTag("est")+'</h3><div id="h-est"></div></div></div>'+
+  '<div class="grid g2" style="margin-top:14px"><div class="card"><h3>Events, milestones &amp; anomalies</h3><ul class="evl" id="h-ev"></ul></div><div class="card"><h3>Data quality &amp; reliability</h3><div id="h-q"></div></div></div>'+
+  '<h2 class="t">Diagnostics</h2><div class="card"><div class="note" style="margin-top:0">All checks only <b>observe</b> what the laptop is doing anyway; none of them charges, discharges or loads the battery. Results are stored and kept in the history below.</div><div class="diag" id="h-diag"></div><div id="h-tests"></div></div>'+
+  '<div class="note" id="h-note"></div></div>';
+ $("#h-per").onclick=e=>{const b=e.target.closest("button");if(!b)return;HP.per=b.dataset.p;store.set("h_per",HP.per);REFRESH.health()};
+ $("#h-tproj").onclick=()=>{HP.proj=!HP.proj;store.set("h_proj",HP.proj?"1":"0");REFRESH.health()};
+ $("#h-test").onclick=()=>{HP.est=!HP.est;store.set("h_est",HP.est?"1":"0");REFRESH.health()};
+ let rz=0;addEventListener("resize",()=>{clearTimeout(rz);rz=setTimeout(()=>{if(tab==="health")drawHealthChart()},150)});
+ if(hver<0||!HR)loadHealth().then(()=>REFRESH.health());REFRESH.health()};
+REFRESH.health=function(){
+ const R=HR;$$("#h-per button").forEach(b=>b.classList.toggle("on",b.dataset.p===HP.per));$("#h-tproj").classList.toggle("on",HP.proj);$("#h-test").classList.toggle("on",HP.est);
+ renderDiag();
+ if(!R){setHTML($("#h-hero"),'<div><div class="empty">No battery-health analysis yet. It appears a minute after the service (v2.5 or newer) starts.</div></div>');return}
+ const rp=R.reported||{},dv=R.derived||{},rd=R.readiness||{},q=R.quality||{};
+ setHTML($("#h-hero"),'<div class="hp-fig"><span class="eyebrow">Battery health '+kindTag("der")+'</span><b>'+pctS(dv.health_pct)+'</b><small>'+(rp.full_mwh!=null?'Full charge <b>'+th(rp.full_mwh)+' mWh</b> of <b>'+th(rp.design_mwh)+' mWh</b> design '+kindTag("rep"):'The battery does not report capacity values.')+'</small>'+
+  '<small style="margin-top:6px">Cycle count: '+(rp.cycles!=null?th(rp.cycles)+" "+kindTag("rep"):"not reported by this battery")+(rp.at?' · read '+fmt(rp.at).slice(0,16):'')+'</small></div>'+
+  '<div class="hp-verdict lvl'+(rd.level||0)+'"><span class="eyebrow">Replacement readiness '+kindTag("asm")+'</span><b>'+esc(rd.label||"–")+'</b><ul>'+(rd.reasons||[]).map(r=>'<li>'+esc(r)+'</li>').join("")+'</ul></div>'+
+  '<div><span class="eyebrow">Data quality</span><div style="display:flex;align-items:baseline;gap:8px;margin-top:8px"><b style="font:500 34px/1 var(--fig)">'+(q.score!=null?q.score:"–")+'</b><span class="note" style="margin:0">/ 100 · '+esc(q.grade||"")+'</span></div><div class="meter"><i style="width:'+(q.score||0)+'%"></i></div>'+
+  '<small class="note">Overall confidence in the trend and projections: <b>'+esc(q.confidence||"–")+'</b>. '+th(q.records)+' stored records.</small></div>');
+ /* rates */
+ const t=R.trend||{};
+ setHTML($("#h-rates"),(t.pct_per_year!=null?'<p style="margin:0 0 8px"><b style="font:500 26px var(--fig)">'+rateS(t.pct_per_year)+'</b> <span class="note">95 % range '+rateS(t.ci[0])+' … '+rateS(t.ci[1])+' · '+t.n+' days over '+Math.round(t.span_days)+' days · confidence <b>'+esc(t.confidence)+'</b>'+(t.significant?'':' · <b>not significantly different from zero</b>')+'</span></p>':'<p class="note">'+esc(t.detail||"Not enough data yet.")+'</p>')+
+  '<table class="hp-tbl"><tr><th data-tip="Period of recent data the rate is fitted to." tabindex="0">Window</th><th data-tip="Change of health in percentage points per year (negative = losing capacity)." tabindex="0">Rate</th><th data-tip="Range that contains the true rate with about 95 % confidence (Sen’s method)." tabindex="0">95 % range</th><th data-tip="Number of days with a capacity reading in this window." tabindex="0">Days</th></tr>'+(R.rates||[]).map(w=>'<tr><td>'+esc(w.window)+'</td><td class="n">'+(w.pct_per_year!=null?rateS(w.pct_per_year):'<span class="note">–</span>')+'</td><td class="n">'+(w.ci?rateS(w.ci[0])+" … "+rateS(w.ci[1]):'<span class="note">'+esc(w.detail||"")+'</span>')+'</td><td class="n">'+w.n+'</td></tr>').join("")+'</table>'+
+  (R.acceleration&&R.acceleration.detail?'<p class="note">'+kindTag("est")+' '+esc(R.acceleration.detail)+'</p>':'')+(R.onset&&R.onset.detail?'<p class="note">'+kindTag("est")+' Onset: '+(R.onset.day?'<b>'+esc(R.onset.day)+'</b> — ':'')+esc(R.onset.detail)+(R.onset.back_extrapolated?' · '+kindTag("pre")+' '+esc(R.onset.back_extrapolated.detail)+': '+esc(R.onset.back_extrapolated.day):'')+'</p>':''));
+ setHTML($("#h-cmp"),(R.comparisons||[]).length?'<table class="hp-tbl"><tr><th data-tip="Reference day: the closest reading to that date." tabindex="0">Compared with</th><th data-tip="Health on that day." tabindex="0">Then</th><th data-tip="Difference to the health now, in percentage points." tabindex="0">Change since</th></tr>'+R.comparisons.map(c=>'<tr><td>'+esc(c.label)+(c.day?' <span class="note">'+esc(c.day)+'</span>':'')+'</td><td class="n">'+pctS(c.then)+'</td><td class="n">'+(c.delta==null?'<span class="note">no reading then</span>':(c.delta>0?"+":c.delta<0?"−":"")+dec(Math.abs(c.delta),1)+" pts")+'</td></tr>').join("")+'</table>':'<p class="note">Comparisons appear once readings from earlier days exist.</p>');
+ /* projection */
+ const pj=R.projection||{};
+ setHTML($("#h-rel"),'<span class="badge"'+tipA("How far the projection can be trusted: high needs ≥ 60 days over ≥ 6 months with low scatter and a narrow rate range.")+'>reliability: '+esc(pj.reliability||"–")+'</span>');
+ setHTML($("#h-proj"),pj.available?'<table class="hp-tbl"><tr><th data-tip="Threshold of the projection." tabindex="0">Health falls to</th><th data-tip="Date where the fitted line crosses the threshold." tabindex="0">Most likely</th><th data-tip="Approximate 95 % range: uses the slope’s confidence interval and the day-to-day scatter." tabindex="0">≈95 % range</th></tr>'+(pj.thresholds||[]).map(x=>'<tr><td>'+x.pct+' %</td>'+(x.reached?'<td colspan="2">already reached</td>':'<td class="n">'+esc(x.mid||"–")+(x.mid_months!=null?' <span class="note">(≈'+dec(x.mid_months,0)+' months)</span>':'')+'</td><td class="n">'+esc(x.early||"–")+' … '+(x.late_open?'not determinable':esc(x.late||"–"))+(x.extrapolation_far?' <span class="badge hold"'+tipA("Far beyond the span of the data: treat as a rough indication only.")+'>far</span>':'')+'</td>')+'</tr>').join("")+'</table>'+
+   '<table class="hp-tbl" style="margin-top:10px"><tr><th data-tip="Time from today." tabindex="0">In</th><th data-tip="Projected health at that time (most likely value)." tabindex="0">Expected health</th><th data-tip="Approximate 95 % range: uses the slope’s confidence interval and the day-to-day scatter." tabindex="0">≈95 % range</th></tr>'+(pj.horizons||[]).map(h=>'<tr><td>'+h.months+' months</td><td class="n">'+pctS(h.mid)+'</td><td class="n">'+pctS(h.lo)+' … '+pctS(h.hi)+'</td></tr>').join("")+'</table>'+
+   '<p class="note">Model: '+esc(pj.model)+', fitted from '+esc(pj.basis_from)+' ('+Math.round(pj.basis_days)+' days).'+(pj.alternative&&pj.alternative.date_80?' Alternative calendar-ageing model (fade ∝ √time)'+(pj.alternative.better_fit?', which fits this data better,':'')+' puts 80 % at '+esc(pj.alternative.date_80)+'.':'')+'</p><ul class="note" style="margin:4px 0 0;padding-left:18px">'+(pj.caveats||[]).map(c=>'<li>'+esc(c)+'</li>').join("")+'</ul>'
+   :'<p class="note">'+esc(pj.detail||"Not enough data for a projection.")+'</p>');
+ /* estimates */
+ const E=R.estimates||{},row=(l,v,d)=>'<dt'+(d?tipA(d):'')+'>'+l+'</dt><dd>'+v+'</dd>';let dl="";
+ if(E.capacity&&E.capacity.cap_mwh!=null)dl+=row("Usable capacity",th(E.capacity.cap_mwh)+" mWh"+(E.capacity.health_pct!=null?" ≈ "+pctS(E.capacity.health_pct)+" of design":"")+' <span class="note">IQR ±'+th(E.capacity.iqr_mwh/2)+', n='+E.capacity.n+', '+esc(E.capacity.confidence)+'</span>',E.capacity.method+(E.capacity.vs_gauge_pct!=null?". Differs from the gauge's figure by "+E.capacity.vs_gauge_pct+" %.":""));
+ else dl+=row("Usable capacity",'<span class="note">'+esc(E.capacity&&E.capacity.detail||"–")+'</span>');
+ if(E.gauge)dl+=row("Gauge consistency",dec(E.gauge.ratio,2)+' <span class="note">(1.00 = consistent, n='+E.gauge.n+')</span>',E.gauge.detail);
+ if(E.runtime)dl+=row("Runtime on battery",dec(E.runtime.full_h,1)+" h now"+(E.runtime.design_h!=null?" · "+dec(E.runtime.design_h,1)+" h when new":"")+' <span class="note">at '+dec(E.runtime.typical_draw_w,1)+' W typical</span>',E.runtime.detail);
+ if(E.resistance)dl+=row("Pack resistance","≈ "+dec(E.resistance.mohm,0)+" mΩ"+' <span class="note">IQR '+dec(E.resistance.iqr,0)+', n='+E.resistance.n+(E.resistance.trend_mohm_per_month!=null?', trend '+(E.resistance.trend_mohm_per_month>0?"+":"")+dec(E.resistance.trend_mohm_per_month,1)+' mΩ/month':'')+'</span>',E.resistance.detail);
+ if(E.standby_drain)dl+=row("Standby drain","≈ "+dec(E.standby_drain.pct_per_day,1)+" %/day"+' <span class="note">n='+E.standby_drain.n+'</span>',E.standby_drain.detail);
+ setHTML($("#h-est"),'<dl class="kv">'+dl+'</dl><p class="note">These are recorded from v2.5 on, while you use the laptop normally; they become more reliable over weeks.</p>');
+ /* events + anomalies + milestones */
+ const ev=[].concat((R.events||[]).map(e=>({d:e.day,k:e.kind,t:e.detail,c:"ev"})),(R.milestones||[]).map(m=>({d:m.day,k:"milestone",t:"Health first stayed below "+m.pct+" %",c:"ms"})),(R.anomalies||[]).map(a=>({d:a.day||"",k:a.kind,t:a.detail,c:"an"})));
+ ev.sort((a,b)=>(b.d||"9").localeCompare(a.d||"9"));
+ const KL={recalibration:"Gauge recalibration",step_drop:"Sudden drop",battery_changed:"Battery changed",accelerating:"Faster wear",slowing:"Slower wear",milestone:"Milestone",outlier:"Outlier",gauge_mismatch:"Gauge mismatch",standby_drain:"High standby drain",above_design:"Above design",cycles_decreased:"Cycle count reset",rapid_decline:"Rapid decline"};
+ setHTML($("#h-ev"),ev.length?ev.slice(0,80).map(e=>'<li><time>'+esc(e.d||"now")+'</time><span><b>'+esc(KL[e.k]||e.k)+'</b> — '+esc(e.t)+'</span></li>').join(""):'<li><time></time><span class="note">Nothing unusual found.</span></li>');
+ setHTML($("#h-q"),'<ul class="qf">'+(q.factors||[]).map(f=>'<li><span>'+(f.ok?"✓":"·")+'</span><span><b>'+esc(f.name)+'</b> — '+esc(f.detail)+'</span><span class="pt">'+f.points+'/'+f.max+'</span></li>').join("")+'</ul>'+(q.notes||[]).map(n=>'<p class="note">ⓘ '+esc(n)+'</p>').join(""));
+ drawHealthChart();
+ txt("h-note","Analysis generated "+(R.generated?fmt(R.generated).slice(0,16):"–")+" by the service (it re-runs only when new battery data arrives). Statistics: Theil–Sen median slope with Sen's 95 % interval; outliers by Hampel filter; change of rate by a two-segment BIC test.")};
+function renderDiag(){const cat=(HR&&HR.test_catalog)||[["snapshot"],["import"],["capacity"],["resistance"],["cancel"]].map(x=>({name:x[0],label:x[0]})),hs=hstate||{};
+ const run={capacity:hs.capacity?(hs.capacity.session&&hs.capacity.session.discharging?"running — "+dec(hs.capacity.session.drop,0)+" of "+hs.capacity.need+" % so far":"armed — waiting for a discharge"):null,resistance:hs.resistance?"running (10 min, needs battery power)":null,import:hs.import?"importing…":null};
+ const box=$("#h-diag");if(!box)return;
+ const html=cat.filter(c=>c.name!=="cancel"||hs.capacity||hs.resistance).map(c=>'<div class="dt'+(run[c.name]?" run":"")+'"><b>'+esc({snapshot:"Quick check",import:"Import Windows battery report",capacity:"Capacity check",resistance:"Resistance check",cancel:"Cancel running checks"}[c.name]||c.name)+'</b><small>'+esc(c.label)+'</small>'+(run[c.name]?'<span class="st">'+esc(run[c.name])+'</span>':'')+'<button class="btn sm" data-t="'+c.name+'"'+tipA(c.label)+(run[c.name]?" disabled":"")+'>'+(c.name==="cancel"?"Cancel":"Run")+'</button></div>').join("");
+ if(box.dataset.h!==html){box.dataset.h=html;box.innerHTML=html;box.onclick=e=>{const b=e.target.closest("button[data-t]");if(!b)return;if(!actionLink("health&t="+b.dataset.t))return;b.disabled=true;toast("Requested — the result appears here when it is ready. If Windows asks to open “Battery Telemetry”, choose Open.","",5000);setTimeout(()=>pull(true),2500)}}
+ const T=(HR&&HR.tests)||[];
+ setHTML($("#h-tests"),T.length?'<div class="scroll" style="max-height:300px"><table><tr><th data-tip="When the check finished or was started." tabindex="0">When</th><th data-tip="Which diagnostic." tabindex="0">Check</th><th data-tip="What it found; the tag says whether it is a reading, a calculation or an estimate." tabindex="0">Result</th></tr>'+T.map(x=>'<tr><td>'+fmt(x.ts).slice(0,16)+'</td><td>'+esc(x.name)+'</td><td>'+(x.ok?"":"⚠ ")+esc(x.summary)+(x.data&&x.data.kind?" "+kindTag({reported:"rep",estimated:"est",derived:"der"}[x.data.kind]||"est"):"")+'</td></tr>').join("")+'</table></div>':'<p class="note">No checks run yet.</p>')}
+function drawHealthChart(){const box=$("#h-chart");if(!box||!HR)return;const R=HR,W=Math.max(320,box.clientWidth||900),Hh=300,ml=44,mr=14,mt=12,mb=26;
+ const S=(R.series||[]).filter(p=>p[3]!==1),O=(R.series||[]).filter(p=>p[3]===1),ES=HP.est?(R.estimate_series||[]):[];
+ if(!S.length&&!ES.length){box.innerHTML='<div class="empty">No capacity readings stored yet. The service records one per day (more when it changes); importing the Windows battery report fills in the past at once.</div>';return}
+ const now=Date.now()/1e3,pj=R.projection||{},hz=HP.proj&&pj.available?(pj.horizons||[]):[];
+ const xmin0=HP.per==="all"?Math.min(...S.concat(ES).map(p=>p[0])):now-(+HP.per)*86400,xmax=Math.max(now,...S.map(p=>p[0]))+(hz.length?hz[hz.length-1].months*30.44*86400:86400*3);
+ const xmin=Math.min(xmin0,now-86400*7);
+ const inx=p=>p[0]>=xmin;const vis=S.filter(inx).map(p=>p[1]).concat(ES.filter(inx).map(p=>p[1])).concat(hz.map(h=>h.lo),hz.map(h=>h.hi));
+ let y0=Math.floor(Math.min(...vis,100)-2),y1=Math.ceil(Math.max(...vis,80)+2);y0=Math.max(0,Math.min(y0,(R.derived&&R.derived.health_pct||100)-5));y1=Math.min(120,y1);
+ const X=t=>ml+(t-xmin)/(xmax-xmin)*(W-ml-mr),Y=v=>mt+(1-(v-y0)/(y1-y0))*(Hh-mt-mb);
+ let g='<g class="grid">';const st=y1-y0>30?10:5;for(let v=Math.ceil(y0/st)*st;v<=y1;v+=st)g+='<line x1="'+ml+'" x2="'+(W-mr)+'" y1="'+Y(v)+'" y2="'+Y(v)+'"/>';g+='</g><g class="ax">';
+ for(let v=Math.ceil(y0/st)*st;v<=y1;v+=st)g+='<text x="'+(ml-6)+'" y="'+(Y(v)+3)+'" text-anchor="end">'+v+'%</text>';
+ const span=(xmax-xmin)/86400,stepD=span>900?182:span>400?91:span>120?30:span>40?7:1;
+ for(let t=Math.ceil(xmin/86400/stepD)*stepD*86400;t<=xmax;t+=stepD*86400)g+='<text x="'+X(t)+'" y="'+(Hh-8)+'" text-anchor="middle">'+dstr(t).slice(stepD>=30?0:5,stepD>=30?7:10)+'</text>';g+='</g>';
+ g+='<g class="thr">'+[80,70,60].filter(v=>v>y0&&v<y1).map(v=>'<line x1="'+ml+'" x2="'+(W-mr)+'" y1="'+Y(v)+'" y2="'+Y(v)+'"/><text x="'+(W-mr-4)+'" y="'+(Y(v)-4)+'" text-anchor="end">'+v+' %</text>').join("")+'</g>';
+ g+='<g class="now"><line x1="'+X(now)+'" x2="'+X(now)+'" y1="'+mt+'" y2="'+(Hh-mb)+'"/></g>';
+ if(hz.length){const l0=pj.level_now,pts=[[now,l0,l0,l0]].concat(hz.map(h=>[now+h.months*30.44*86400,h.mid,h.lo,h.hi]));
+  g+='<polygon class="band" points="'+pts.map(p=>X(p[0])+","+Y(p[3])).join(" ")+" "+pts.slice().reverse().map(p=>X(p[0])+","+Y(p[2])).join(" ")+'"/>';
+  g+='<path class="proj" d="M'+pts.map(p=>X(p[0])+" "+Y(p[1])).join(" L")+'"/>'}
+ const vs=S.filter(inx);let d="";vs.forEach((p,i)=>{const gap=i&&p[0]-vs[i-1][0]>21*86400;d+=(i===0||gap?"M":"L")+X(p[0]).toFixed(1)+" "+Y(p[1]).toFixed(1)});
+ g+='<path class="ser" d="'+d+'"/>';
+ if(vs.length<=90)g+=vs.filter(p=>p[2]===1).map(p=>'<rect class="win" x="'+(X(p[0])-2.5)+'" y="'+(Y(p[1])-2.5)+'" width="5" height="5"/>').join("");
+ g+=ES.filter(inx).map(p=>'<path class="est" d="M'+X(p[0])+' '+(Y(p[1])-4)+' l4 4 l-4 4 l-4 -4z"/>').join("");
+ g+=O.filter(inx).map(p=>'<path class="out" d="M'+(X(p[0])-3)+' '+(Y(p[1])-3)+' l6 6 m0 -6 l-6 6"/>').join("");
+ g+='<g class="ev">'+(R.events||[]).filter(e=>e.ts&&e.ts>=xmin).map(e=>'<line x1="'+X(e.ts)+'" x2="'+X(e.ts)+'" y1="'+(Hh-mb)+'" y2="'+(Hh-mb-10)+'"><title>'+esc(e.day+" "+e.detail)+'</title></line>').join("")+'</g>';
+ box.innerHTML='<svg viewBox="0 0 '+W+' '+Hh+'" height="'+Hh+'" role="img" aria-label="Battery health over time">'+g+'<g class="hov" id="h-hov" style="display:none"><line y1="'+mt+'" y2="'+(Hh-mb)+'"/><circle r="4"/></g></svg>';
+ const svg=box.firstChild,all=S.concat(ES.map(p=>[p[0],p[1],2]));
+ svg.onmousemove=e=>{const r=svg.getBoundingClientRect(),mx=(e.clientX-r.left)*W/r.width;if(!all.length)return;let best=null,bd=1e9;all.forEach(p=>{const dd=Math.abs(X(p[0])-mx);if(dd<bd){bd=dd;best=p}});
+  const h=$("#h-hov");if(bd>30){h.style.display="none";return}h.style.display="";h.firstChild.setAttribute("x1",X(best[0]));h.firstChild.setAttribute("x2",X(best[0]));h.lastChild.setAttribute("cx",X(best[0]));h.lastChild.setAttribute("cy",Y(best[1]));
+  setHTML($("#h-read"),'<b>'+dstr(best[0])+'</b> · '+pctS(best[1])+' · '+(best[2]===2?kindTag("est")+" from a discharge (energy ÷ % used)":best[2]===1?kindTag("rep")+" Windows battery report":kindTag("rep")+" battery driver")+(best[3]===1?" · outlier (excluded from the trend)":""))};
+ svg.onmouseleave=()=>{$("#h-hov").style.display="none"}}
+
 /* v2.4 SYSTEM HEALTH: one line per subsystem answers "is anything wrong?" at a glance (colour + words, never colour alone). */
 function aoState(pl){const a=pl&&pl.always_on;if(a)return typeof a==="string"?a:a.state||null;
  /* a service older than 2.4 does not publish the supervisor state: derive it from what it does publish */
@@ -634,42 +977,6 @@ function healthHTML(){const H=[];const hc=(c,t,s,tip)=>H.push('<div class="hc '+
  if(hl.disk_ok===false)hc("bad","Log drive not responding","records are not being written","A write to the log folder has not finished for minutes (failing or disconnected drive). Charging and the Always-On Socket keep working; data recording resumes when the drive answers (BT-S406).");
  else hc("ok","Data recording OK",hl.disk_dropped?hl.disk_dropped+" write(s) skipped earlier":"log drive answering","Battery and plug records, status files and logs are being written normally.");
  return H.join("")}
-REFRESH.overview=function(){
- setHTML($("#o-health"),healthHTML());
- const b=live&&live.battery;const ring=$("#ring");
- if(!live||!b||!b.valid){$("#o-state").textContent=live?"battery not reported":(liveErr?"no live data":"waiting…");setNum($("#o-pct"),null,x=>x);
-  if(!live){liveEmptyNote();return}}
- else{const pct=b.pct;setNum($("#o-pct"),pct,x=>Math.round(x)+"%");ring.style.strokeDashoffset=326.7*(1-pct/100);
-  ring.style.stroke=b.charging?"var(--on)":pct<=(tray&&tray.settings?+tray.settings["TRAY.low_threshold"]:20)?"var(--off)":"var(--acc)";
-  $("#o-state").textContent=b.charging?"Charging · on AC":b.ac?"On AC · not charging":"On battery"}
- if(b){const r=b.rate_mah;
-  const rt=$("#t-rate");setNum(rt,r,x=>(x>0?"+":x<0?"−":"")+th(Math.abs(x))+" mAh/h");rt.className=r>0?"pos":r<0?"neg":"";
-  $("#s-rate").textContent=r==null?"battery does not report a rate":r>0?"charging":r<0?"discharging":"idle";
-  setNum($("#t-pw"),b.rate_mw==null?null:b.rate_mw/1000,x=>(x>0?"+":x<0?"−":"")+dec(Math.abs(x),1)+" W");
-  setNum($("#t-volt"),b.voltage_mv==null?null:b.voltage_mv/1000,x=>dec(x,2)+" V");
-  $("#t-eta").textContent=b.eta_min==null?"–":dur(b.eta_min);$("#s-eta").textContent=b.eta_min==null?"":b.charging?"until full":"until empty";
-  setNum($("#t-cap"),b.cap_mah,x=>th(x)+" mAh");setNum($("#t-full"),b.full_mah,x=>th(x)+" mAh");setNum($("#t-design"),b.design_mah,x=>th(x)+" mAh");
-  setNum($("#t-health"),b.health_pct,x=>Math.round(x)+" %");setNum($("#t-cyc"),b.cycles,x=>th(x))}
- /* v2.4: a tile the battery cannot fill (e.g. charge cycles on many laptops) is hidden instead of showing "–" forever */
- if(b)[["cyc","cycles"],["design","design_mah"],["full","full_mah"],["health","health_pct"],["cap","cap_mah"],["volt","voltage_mv"],["pw","rate_mw"]].forEach(([id,k])=>{const t=$("#t-"+id);if(t)t.closest(".tile").style.display=b[k]==null?"none":""});
- const nm=names();
- [1,2].forEach(n=>{const pl=live&&live.plugs&&live.plugs.find(x=>x.index===n);const card=$("#pc"+n);card.style.display=pl||hasPlug(n)?"":"none";if(!pl)return;
-  $("#pn"+n).textContent=pl.name;const tags=[];
-  let st=!pl.checked&&!pl.online?'<span class="badge">checking…</span>':!pl.online?'<span class="badge off">unreachable</span>':pl.relay?'<span class="badge on">ON</span>':'<span class="badge off">OFF</span>';
-  if(pl.hold&&pl.hold!=="auto")st+=' <span class="badge hold"'+tipA("This plug is under MANUAL control: no automatic rule will switch it until you choose Automatic.")+'>HELD '+pl.hold.toUpperCase()+'</span>';
-  setHTML($("#pb"+n),st);
-  setNum($("#pw"+n),pl.power_w,x=>dec(x,1)+" W");setNum($("#pv"+n),pl.voltage_v,x=>dec(x,0)+" V");setNum($("#pi"+n),pl.current_ma,x=>th(x)+" mA");
-  $$("#hs"+n+" button").forEach(bn=>bn.classList.toggle("on",bn.dataset.h===(pl.hold||"auto")));
-  if(pl.charger)tags.push("smart-charging charger");if(pl.keep_on){const s=aoState(pl);tags.push("always-on"+(s&&AO[s]?": "+({on:"protected",restoring:"restoring now",unreachable:"unreachable, retrying",held:"manual",paused:"paused",disabled:"disabled",unknown:"checking"})[s]:""))}tags.push("checked every "+pl.poll_secs+" s");
-  $("#pt"+n).textContent=tags.join(" · ")+(pl.hold&&pl.hold!=="auto"?" · automatic rules are ignoring this plug":"")});
- const rg=live&&live.ring||[],x=rg.map(r=>r[0]);const cs=BUILD.overview.c;
- if(cs){cs[0]._o={x,gap:Math.max(120,(live?live.poll_secs:30)*4),h:250,series:[{y:rg.map(r=>r[1]),color:"--b",unit:"%",label:"Battery",dec:0,step:true,tip:"Battery charge level in percent."},{y:rg.map(r=>r[7]),color:"--i",unit:"mAh/h",label:"Rate",dec:0,axis:1,sign:true,tip:"Charge (+) or discharge (−) current in mAh per hour = battery power ÷ voltage."}],ymin:0,ymax:100};
-  cs[1]._o={x,gap:Math.max(120,(live?live.poll_secs:30)*5),h:250,series:[{y:rg.map(r=>r[3]),color:"--w1",unit:"W",label:()=>nm[0],tip:"Power measured by plug 1."},{y:rg.map(r=>r[4]),color:"--w2",unit:"W",label:()=>nm[1],tip:"Power measured by plug 2."}]};
-  $("#o-l1").textContent=nm[0];$("#o-l2").textContent=nm[1];cs.forEach(c=>plot(c,c._o))}
- 
- $("#o-note").textContent=liveOn()?"Counters and graphs update by themselves every "+liveEvery()+" s while this page is open.":"Live updates are switched off (Settings → Dashboard). Use Refresh to update once."}
-function liveEmptyNote(){$("#o-note").textContent="No live data yet. Check that the BatteryTelemetry service is running (the taskbar icon's menu → Restart monitoring service) and that this page can read "+BOOT.logDir+"\\live.js."}
-
 /* ───────── KPI helper (history window) ───────── */
 function kpis(lo,hi){
  let dis=0,disH=0,chg=0,chgH=0,peak=0,kwh=[0,0],stby=[],ev=0,gaps=0;
@@ -995,7 +1302,7 @@ $("#helpbtn").onclick=()=>helpOpen();$("#helpclose").onclick=()=>helpOpen(false)
 $("#wheelsel").value=wheelZoom?wheelSpeed:"page";
 $("#wheelsel").onchange=()=>{const v=$("#wheelsel").value;wheelZoom=v!=="page";if(wheelZoom){wheelSpeed=v;store.set("wspeed",v)}store.set("wheelzoom",wheelZoom?"1":"0")};
 document.addEventListener("keydown",e=>{const tg=e.target.tagName;if(/INPUT|SELECT|TEXTAREA/.test(tg)||e.ctrlKey||e.metaKey||e.altKey)return;const k=e.key;
- if(k==="Escape")helpOpen(false);else if(k==="?"||(k==="h"&&tg!=="CANVAS"))helpOpen();else if(/^[1-8]$/.test(k))setTab(TABS[+k-1][0]);else if(k==="r"||k==="R")pull();else if(k==="t"||k==="T")$("#themebtn").click();else if(k==="w"||k==="W"){const sl=$("#wheelsel"),o=["normal","fine","fast","page"];sl.value=o[(o.indexOf(sl.value)+1)%4];sl.onchange();toast(sl.options[sl.selectedIndex].text,"",1500)}});
+ if(k==="Escape")helpOpen(false);else if(k==="?"||(k==="h"&&tg!=="CANVAS"))helpOpen();else if(/^[1-9]$/.test(k)&&TABS[+k-1])setTab(TABS[+k-1][0]);else if(k==="r"||k==="R")pull();else if(k==="t"||k==="T")$("#themebtn").click();else if(k==="w"||k==="W"){const sl=$("#wheelsel"),o=["normal","fine","fast","page"];sl.value=o[(o.indexOf(sl.value)+1)%4];sl.onchange();toast(sl.options[sl.selectedIndex].text,"",1500)}});
 
 /* ───────── start ───────── */
 applyTheme();

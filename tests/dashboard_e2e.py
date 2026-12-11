@@ -116,7 +116,7 @@ try:
         check("counter followed the new battery value live", "57" in page.inner_text("#o-pct"), page.inner_text("#o-pct"))
         check("rate turned positive (charging)", "+" in page.inner_text("#t-rate"), page.inner_text("#t-rate"))
         # every tab: no errors + tooltips everywhere
-        for t in ["overview", "battery", "plugs", "energy", "cloud", "explorer", "settings"]:
+        for t in ["overview", "health", "battery", "plugs", "energy", "cloud", "explorer", "settings"]:
             page.evaluate(f"__bt.setTab('{t}')"); page.wait_for_timeout(700)
             missing = page.evaluate("""()=>{const sec=document.querySelector('section.page.on');const out=[];
               const els=[...sec.querySelectorAll('button,input,select,textarea,.tile,canvas,th,.badge,.seg,.sw')];
@@ -186,9 +186,9 @@ try:
         page.click("#x-ch .xpb"); page.wait_for_timeout(150)
         with page.expect_download() as dl: page.click("#x-ch .tb:text-is('JSON')")
         import json as _j; jj = _j.load(open(dl.value.path(), encoding="utf-8")); check("JSON export has columns and rows", len(jj["columns"]) >= 2 and len(jj["rows"]) > 0)
-        page.keyboard.press("7"); page.wait_for_timeout(300); check("key 7 opens Alerts", page.evaluate("document.querySelector('#p-alerts').classList.contains('on')"))
+        page.keyboard.press("8"); page.wait_for_timeout(300); check("key 8 opens Alerts", page.evaluate("document.querySelector('#p-alerts').classList.contains('on')"))
         check("alerts tab renders (list or empty note)", len(page.inner_text("#al-list")) > 5)
-        page.keyboard.press("8"); page.wait_for_timeout(300); check("key 8 opens Settings", page.evaluate("document.querySelector('#p-settings').classList.contains('on')"))
+        page.keyboard.press("9"); page.wait_for_timeout(300); check("key 9 opens Settings", page.evaluate("document.querySelector('#p-settings').classList.contains('on')"))
         check("Poll now and Tools buttons exist", page.query_selector("#pollbtn") is not None and page.query_selector("#toolsbtn") is not None)
         page.evaluate("__bt.setTab('explorer')"); page.wait_for_timeout(300)
         # ---- v2.2: compare mode and saved views
