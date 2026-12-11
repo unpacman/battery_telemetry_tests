@@ -1305,6 +1305,12 @@ mod tests {
     }
 
     #[test]
+    fn test_names_match_the_dashboard_links() {
+        let ours: Vec<&str> = TESTS.iter().map(|t| t.0).collect();
+        assert_eq!(ours, crate::settings::HEALTH_TESTS.to_vec());
+    }
+
+    #[test]
     fn stats_primitives() {
         let x: Vec<f64> = (0..50).map(|i| i as f64).collect();
         let y: Vec<f64> = x.iter().map(|v| 3.0 - 0.5 * v).collect();

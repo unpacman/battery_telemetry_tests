@@ -196,7 +196,10 @@ pub fn schema_json() -> serde_json::Value {
 /// Fixed set of things a `batterytelemetry://action?n=<nonce>&a=<name>` link may ask for.  No paths, no commands, no
 /// arguments: the applet decides what each name does.  Same per-run nonce as Apply.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Action { Menu, EditConfig, OpenLogs, PollNow, Rebuild }
+pub enum Action { Menu, EditConfig, OpenLogs, PollNow, Rebuild, Health(u8) }
+
+/// v2.5 battery-health diagnostics a dashboard link may request (`a=health&t=<name>`); same names as health::TESTS.
+pub const HEALTH_TESTS: [&str; 5] = ["snapshot", "import", "capacity", "resistance", "cancel"];
 
 /// `None` = not an action link (try `parse_url`); `Some(Err)` = an action link that is malformed.
 /// Everything after the scheme, normalised the way browsers may hand it over: `batterytelemetry://apply?…`,
@@ -216,16 +219,20 @@ pub fn parse_action(url: &str) -> Option<Result<(String, Action), String>> {
     let rest = rest.as_str();
     let q = rest.strip_prefix("action?")?;
     if url.len() > MAX_URL { return Some(Err("request too long".into())); }
-    let (mut nonce, mut act) = (String::new(), None);
+    let (mut nonce, mut act, mut test) = (String::new(), None, None);
     for part in q.split('&').filter(|p| !p.is_empty()) {
         let (k, v) = part.split_once('=').unwrap_or((part, ""));
         match k {
             "n" => nonce = v.chars().take(64).collect(),
-            "a" => act = match v { "menu" => Some(Action::Menu), "config" => Some(Action::EditConfig), "logs" => Some(Action::OpenLogs), "poll" => Some(Action::PollNow), "rebuild" => Some(Action::Rebuild), _ => return Some(Err(format!("unknown action '{}'", v.chars().take(20).collect::<String>()))) },
+            "t" => test = match HEALTH_TESTS.iter().position(|t| *t == v) { Some(i) => Some(i as u8), None => return Some(Err(format!("unknown battery-health test '{}'", v.chars().take(20).collect::<String>()))) },
+            "a" => act = match v { "menu" => Some(Action::Menu), "config" => Some(Action::EditConfig), "logs" => Some(Action::OpenLogs), "poll" => Some(Action::PollNow), "rebuild" => Some(Action::Rebuild), "health" => Some(Action::Health(255)), _ => return Some(Err(format!("unknown action '{}'", v.chars().take(20).collect::<String>()))) },
             _ => {}
         }
     }
     if nonce.len() < 16 { return Some(Err("missing security token (n=)".into())); }
+    if act == Some(Action::Health(255)) {
+        act = match test { Some(i) => Some(Action::Health(i)), None => return Some(Err("no battery-health test given (t=)".into())) };
+    }
     Some(act.map(|a| (nonce, a)).ok_or_else(|| "no action given (a=)".to_string()))
 }
 
@@ -257,6 +264,15 @@ pub fn parse_url(url: &str) -> Result<Request, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn health_action_links() {
+        let n = "n=0123456789abcdef0123";
+        assert_eq!(parse_action(&format!("batterytelemetry://action?{n}&a=health&t=capacity")), Some(Ok(("0123456789abcdef0123".into(), Action::Health(2)))));
+        assert!(matches!(parse_action(&format!("batterytelemetry://action?{n}&a=health")), Some(Err(_))));
+        assert!(matches!(parse_action(&format!("batterytelemetry://action?{n}&a=health&t=rm%20-rf")), Some(Err(_))));
+        assert_eq!(HEALTH_TESTS.len(), 5);
+    }
+
     #[test]
     fn links_survive_browser_normalisation() {
         let n = "0123456789abcdef0123456789abcdef";

@@ -53,6 +53,9 @@ const TIMER_BACKFILL: usize = 4;
 const BACKFILL_FIRST_MS: u32 = 120_000;
 const BACKFILL_EVERY_MS: u32 = 600_000;
 const ID_EXIT: usize = 99;
+/// v2.5 battery-health menu: ID_HEALTH_BASE + index into settings::HEALTH_TESTS; ID_HEALTH_PAGE opens the Health page
+const ID_HEALTH_BASE: usize = 60;
+const ID_HEALTH_PAGE: usize = 69;
 
 // {5d3e9a59-e9D5-4b00-a6bd-ff34ff516548}
 const GUID_ACDC: GUID = GUID { data1: 0x5d3e9a59, data2: 0xe9d5, data3: 0x4b00, data4: [0xa6, 0xbd, 0xff, 0x34, 0xff, 0x51, 0x65, 0x48] };
@@ -423,6 +426,17 @@ fn show_menu() {
         add(m, MF_STRING, ID_LOGS, "Open data folder");
         add(m, MF_STRING, ID_LOGS_ZIP, "Create logs ZIP (in the logs folder)");
         add(m, MF_STRING, ID_BACKFILL, "Fetch missing plug history now");
+        // v2.5 battery health: every check only observes; none loads or cycles the battery
+        let hm = CreatePopupMenu();
+        add(hm, MF_STRING, ID_HEALTH_PAGE, "Open battery health page");
+        AppendMenuW(hm, MF_SEPARATOR, 0, std::ptr::null());
+        add(hm, MF_STRING, ID_HEALTH_BASE, "Quick check (read the battery now)");
+        add(hm, MF_STRING, ID_HEALTH_BASE + 1, "Import Windows battery report (capacity history)");
+        add(hm, MF_STRING, ID_HEALTH_BASE + 2, "Start capacity check (during your next discharge)");
+        add(hm, MF_STRING, ID_HEALTH_BASE + 3, "Start resistance check (10 min on battery)");
+        add(hm, MF_STRING, ID_HEALTH_BASE + 4, "Cancel running checks");
+        let t = w("Battery health");
+        AppendMenuW(m, MF_POPUP, hm as usize, t.as_ptr());
         AppendMenuW(m, MF_SEPARATOR, 0, std::ptr::null());
         // MANUAL SWITCH per plug: a held plug is ignored by smart charging, keep-on and every other automatic rule.
         let live = status::read(&data_dir);
@@ -476,6 +490,12 @@ fn show_menu() {
             ID_EDIT_CONFIG => edit_config(&exe_dir),
             ID_LOGS_ZIP => daemon_cmd(&exe_dir, &["logs-zip", "--reveal"]),
             ID_BACKFILL => backfill_now(&exe_dir),
+            ID_HEALTH_PAGE => daemon_cmd(&exe_dir, &["dashboard", "--tab", "health"]),
+            c if (ID_HEALTH_BASE..ID_HEALTH_BASE + super::settings::HEALTH_TESTS.len()).contains(&c) => {
+                let name = super::settings::HEALTH_TESTS[c - ID_HEALTH_BASE];
+                let _ = std::fs::write(data_dir.join("control").join("health_test.req"), name);
+                balloon("Battery health", &format!("'{name}' requested. Results appear on the dashboard's Health page."), false);
+            }
             c if (ID_HOLD_BASE..ID_HOLD_BASE + 6).contains(&c) => {
                 let (plug, mode) = ((c - ID_HOLD_BASE) / 3 + 1, (c - ID_HOLD_BASE) % 3);
                 let plug = plug.to_string();
@@ -620,7 +640,7 @@ fn apply_link(args: &[String]) -> bool {
             Ok(super::settings::Action::Menu) => open_menu_admin(&exe_dir),
             Ok(super::settings::Action::EditConfig) => edit_config(&exe_dir),
             Ok(super::settings::Action::OpenLogs) => open(&data_dir),
-            Ok(super::settings::Action::PollNow) => {}
+            Ok(super::settings::Action::PollNow) | Ok(super::settings::Action::Health(_)) => {}
             // v2.4 "Update history": regenerate the dashboard page (the page reloads itself a few seconds later)
             Ok(super::settings::Action::Rebuild) => {
                 use std::os::windows::process::CommandExt;

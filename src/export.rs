@@ -237,11 +237,14 @@ pub fn dashboard_html(rows: &[Row], cfg: &Config, opts: &DashOpts) -> String {
     let (thin_rows, thin_info) = thin(rows, DASH_MAX_ROWS);
     let cloud = crate::cloud::load_all(&cfg.log_dir);
     let cloud_json = crate::cloud::to_dashboard_json(&cloud, 60, 5000);
+    // v2.5: the battery-health analysis as of page generation; the page refreshes it from health.js when it changes
+    let health_json = crate::health::analyse(&crate::health::Db::load(&cfg.log_dir), crate::timeutil::now_unix(),
+        if cfg.battery_enabled { crate::battery::read_detail().filter(|d| d.full_mwh.is_some()) } else { None }.as_ref()).to_string();
     let exe_dir = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.to_path_buf())).unwrap_or_default();
     let boot = format!(
-        "{{\"history\":{},\"cloud\":{},\"schema\":{},\"config\":{},\"liveUrl\":{},\"trayUrl\":{},\"logDir\":{},\"exportDir\":{},\"exeDir\":{},\"tab\":{},\"version\":{}}}",
-        to_json_with(&thin_rows, cfg, thin_info), cloud_json, crate::settings::schema_json(), crate::live::Live::settings_snapshot(cfg),
-        serde_json::json!(file_url(&cfg.log_dir.join("live.js"))), serde_json::json!(file_url(&cfg.log_dir.join("control").join("tray_live.js"))),
+        "{{\"history\":{},\"cloud\":{},\"health\":{},\"schema\":{},\"config\":{},\"liveUrl\":{},\"trayUrl\":{},\"healthUrl\":{},\"logDir\":{},\"exportDir\":{},\"exeDir\":{},\"tab\":{},\"version\":{}}}",
+        to_json_with(&thin_rows, cfg, thin_info), cloud_json, health_json, crate::settings::schema_json(), crate::live::Live::settings_snapshot(cfg),
+        serde_json::json!(file_url(&cfg.log_dir.join("live.js"))), serde_json::json!(file_url(&cfg.log_dir.join("control").join("tray_live.js"))), serde_json::json!(file_url(&cfg.log_dir.join(crate::health::REPORT_JS))),
         serde_json::json!(cfg.log_dir.display().to_string()), serde_json::json!(cfg.export_dir.display().to_string()),
         serde_json::json!(exe_dir.display().to_string()), serde_json::json!(opts.tab), serde_json::json!(env!("CARGO_PKG_VERSION")),
     );
