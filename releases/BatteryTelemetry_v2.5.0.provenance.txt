@@ -1,0 +1,3 @@
+Release BatteryTelemetry_v2.5.0
+source commit 682fb4f46ce227df5422ba1fc26665fb04f89b6a40a15472903f00399cb61da7
+workflow run 48881634009
