@@ -108,7 +108,7 @@ pub fn plan(dir: &Path, current: (i32, u32), all_closed: bool) -> Vec<Group> {
     out
 }
 
-fn run_ok(cmd: &mut Command) -> bool {
+pub fn run_ok(cmd: &mut Command) -> bool {
     hide(cmd).stdout(Stdio::null()).stderr(Stdio::null()).status().map(|s| s.success()).unwrap_or(false)
 }
 

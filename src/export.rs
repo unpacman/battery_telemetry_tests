@@ -242,8 +242,8 @@ pub fn dashboard_html(rows: &[Row], cfg: &Config, opts: &DashOpts) -> String {
         if cfg.battery_enabled { crate::battery::read_detail().filter(|d| d.full_mwh.is_some()) } else { None }.as_ref()).to_string();
     let exe_dir = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.to_path_buf())).unwrap_or_default();
     let boot = format!(
-        "{{\"history\":{},\"cloud\":{},\"health\":{},\"schema\":{},\"config\":{},\"liveUrl\":{},\"trayUrl\":{},\"healthUrl\":{},\"logDir\":{},\"exportDir\":{},\"exeDir\":{},\"tab\":{},\"version\":{}}}",
-        to_json_with(&thin_rows, cfg, thin_info), cloud_json, health_json, crate::settings::schema_json(), crate::live::Live::settings_snapshot(cfg),
+        "{{\"history\":{},\"cloud\":{},\"health\":{},\"hw\":{},\"schema\":{},\"config\":{},\"liveUrl\":{},\"trayUrl\":{},\"healthUrl\":{},\"logDir\":{},\"exportDir\":{},\"exeDir\":{},\"tab\":{},\"version\":{}}}",
+        to_json_with(&thin_rows, cfg, thin_info), cloud_json, health_json, crate::hw::dashboard_json(&cfg.log_dir, crate::timeutil::now_unix()), crate::settings::schema_json(), crate::live::Live::settings_snapshot(cfg),
         serde_json::json!(file_url(&cfg.log_dir.join("live.js"))), serde_json::json!(file_url(&cfg.log_dir.join("control").join("tray_live.js"))), serde_json::json!(file_url(&cfg.log_dir.join(crate::health::REPORT_JS))),
         serde_json::json!(cfg.log_dir.display().to_string()), serde_json::json!(cfg.export_dir.display().to_string()),
         serde_json::json!(exe_dir.display().to_string()), serde_json::json!(opts.tab), serde_json::json!(env!("CARGO_PKG_VERSION")),

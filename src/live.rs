@@ -91,10 +91,11 @@ impl Live {
     /// The request handler that belongs to this publisher (same nonce, same UI state).
     pub fn requests(&self) -> Requests { Requests { nonce: self.nonce.clone(), last_id: 0, ui: self.ui.clone() } }
 
-    pub fn push_sample(&mut self, t: u64, pct: Option<u8>, d: &BattDetail, plugs: &[PlugLive]) {
+    /// Ring row: [t, pct, rate_mw, w1, w2, v1, v2, rate_mah, laptop_w, cpu_w, gpu_w, others_w]
+    pub fn push_sample(&mut self, t: u64, pct: Option<u8>, d: &BattDetail, plugs: &[PlugLive], flow: &Value) {
         let pw = |i: usize| plugs.iter().find(|p| p.index as usize == i).and_then(|p| p.power_w).map(|w| json!(w)).unwrap_or(Value::Null);
         let pv = |i: usize| plugs.iter().find(|p| p.index as usize == i).and_then(|p| p.voltage_v).map(|w| json!(w)).unwrap_or(Value::Null);
-        self.ring.push_back(json!([t, pct, d.rate_mw, pw(1), pw(2), pv(1), pv(2), d.rate_mah()]));
+        self.ring.push_back(json!([t, pct, d.rate_mw, pw(1), pw(2), pv(1), pv(2), d.rate_mah(), flow["laptop"]["w"], flow["parts"]["cpu_w"], flow["parts"]["gpu_w"], flow["others"]["w"]]));
         while self.ring.len() > RING_MAX { self.ring.pop_front(); }
     }
 
@@ -290,7 +291,7 @@ mod tests {
     fn live_file_has_no_secrets_and_snapshot_defaults() {
         let (cfg, _d) = setup("write");
         let mut l = Live::new(5);
-        l.push_sample(6, Some(50), &BattDetail { rate_mw: Some(-9000), voltage_mv: Some(12000), ..Default::default() }, &[]);
+        l.push_sample(6, Some(50), &BattDetail { rate_mw: Some(-9000), voltage_mv: Some(12000), ..Default::default() }, &[], &Value::Null);
         l.write(&cfg, json!({"ts": 7})).unwrap();
         let s = std::fs::read_to_string(cfg.log_dir.join(LIVE_FILE)).unwrap();
         assert!(s.starts_with("window.BT_LIVE={") && s.trim_end().ends_with(";"));
@@ -299,7 +300,7 @@ mod tests {
         assert_eq!(v["settings"]["SMART_CHARGING_AUTOMATION.turn_off_above"], "75");
         assert_eq!(v["settings"]["VISUALIZER.live_updates"], "true", "defaults for keys absent from config.ini");
         assert_eq!(v["ring"][0][7], -750);
-        for _ in 0..(RING_MAX + 50) { l.push_sample(1, None, &BattDetail::default(), &[]); }
+        for _ in 0..(RING_MAX + 50) { l.push_sample(1, None, &BattDetail::default(), &[], &Value::Null); }
         assert_eq!(l.ring.len(), RING_MAX);
     }
 }

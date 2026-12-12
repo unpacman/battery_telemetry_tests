@@ -68,6 +68,13 @@ pub const DEFS: &[Def] = &[
     d("VISUALIZER.theme", Kind::Enum(&["auto", "dark", "light"]), "auto"),
     d("VISUALIZER.default_range", Kind::Enum(&["1h", "6h", "24h", "7d", "30d", "all"]), "24h"),
     d("ARCHIVAL.auto_archive", Kind::Bool, "true"),
+    d("TELEMETRY.topology", Kind::Enum(&["chain", "separate"]), "chain"),
+    d("TELEMETRY.charger_efficiency", Kind::Float(0.5, 1.0), "0.88"),
+    d("TELEMETRY.native_gpu", Kind::Enum(&["auto", "on", "off"]), "auto"),
+    d("TELEMETRY.native_cpu", Kind::Bool, "true"),
+    d("TELEMETRY.auto_collect", Kind::Bool, "true"),
+    d("TELEMETRY.archive_ohm", Kind::Bool, "false"),
+    d("TELEMETRY.archive_after_days", Kind::Int(32, 3650), "45"),
     // --- manual plug holds: PSEUDO-keys, never written to config.ini; the daemon routes them to
     //     control\control.json (see control.rs).  "auto" = automatic, on/off = hold the plug in that state.
     d("CONTROL.plug1_hold", Kind::Enum(&["auto", "on", "off"]), "auto"),

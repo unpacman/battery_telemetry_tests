@@ -287,6 +287,7 @@ pub fn start(mut cfg: Config, mode: &'static str) -> Result<(Arc<Shared>, Sender
     let live = crate::live::Live::new(now_unix() as u64);
     let (nonce, ui, requests) = (live.nonce.clone(), live.ui.clone(), live.requests());
     let disk = Disk::start(DiskCtx { storage, live, last_status_pub: None, last_gap_scan: None, known_gaps: usize::MAX, last_disk_check: None, last_disk_alert: None, health: None, health_pub: None, health_dirty: true })?;
+    crate::hw::spawn(sh.clone());
     crate::workers::spawn_ctl(sh.clone(), tx.clone(), requests, cfg_path, Arc::new(AtomicBool::new(false)))?;
     let engine = Engine {
         sh: sh.clone(),
@@ -551,17 +552,21 @@ impl Engine {
         // every poll cycle.  One driver query; no disk access.  Falls back to the last cycle's values.
         let d = if valid && cfg.battery_enabled { battery::read_detail().unwrap_or(self.detail) } else { self.detail };
         let (apply, config_error) = crate::live::ui_get(&self.ui);
+        let srcs = *crate::hw::SOURCES.lock().unwrap_or_else(|e| e.into_inner());
+        let hw_state = serde_json::json!({ "job": crate::hw::job_json(), "sources": {"ohm": srcs.0, "nvml": srcs.1, "energy_meter": srcs.2}, "ohm_dir": cfg.telemetry.ohm_dir.is_some() });
         let doc = serde_json::json!({
             "v": 1, "ts": now_unix() as u64, "nonce": self.nonce, "cycle": st.ts,
             "battery": { "valid": valid, "pct": pct, "ac": ac, "charging": charging, "rate_mw": d.rate_mw, "voltage_mv": d.voltage_mv, "rate_mah": d.rate_mah(),
                 "cap_mwh": d.cap_mwh, "cap_mah": d.cap_mah(), "eta_min": d.eta_minutes(charging) },
             "keep_on_paused_until": st.keep_on_paused_until,
             "apply": apply, "config_error": config_error,
-            "plugs": plugs.iter().map(|p| serde_json::json!({ "index": p.index, "online": p.online, "checked": p.checked, "relay": p.relay, "power_w": p.power_w,
+            "plugs": plugs.iter().map(|p| serde_json::json!({ "index": p.index, "online": p.online, "checked": p.checked, "relay": p.relay, "power_w": p.power_w, "voltage_v": p.voltage_v, "current_ma": p.current_ma,
                 "hold": match self.holds[(p.index as usize).saturating_sub(1).min(1)] { Some(true) => "on", Some(false) => "off", None => "auto" },
                 "always_on": self.keepon[(p.index as usize).saturating_sub(1).min(1)].state().label() })).collect::<Vec<_>>(),
             "disk_ok": self.disk.busy_for().map_or(true, |d| d < disk_stuck()),
             "health": self.health_state(),
+            "flow": flow_now(cfg, ac, charging, d.rate_mw, plugs),
+            "hw": hw_state,
         });
         let body = doc.to_string().replace('\u{2028}', "\\u2028").replace('\u{2029}', "\\u2029");
         let path = cfg.log_dir.join("live_now.js");
@@ -1326,7 +1331,7 @@ impl Engine {
             battery_valid: info.valid, pct: info.pct, ac: info.ac, charging: info.charging,
             keep_on_paused_until: self.paused_until,
             charge_enabled: cfg.charge.enabled, charge_on_below: cfg.charge.turn_on_below, charge_off_above: cfg.charge.turn_off_above,
-            plugs: vec![], detail: self.detail,
+            plugs: vec![], detail: self.detail, flow: serde_json::Value::Null,
         };
         let mut live_plugs: Vec<crate::live::PlugLive> = vec![];
         for i in 0..2 {
@@ -1338,6 +1343,8 @@ impl Engine {
                 index: pc.index, name: pc.name.clone(), online: last[i].is_some(), checked: self.plugs[i].online.is_some(),
                 relay: last[i].and_then(|r| r.relay).or(if self.plugs[i].switching { Some(self.plugs[i].last_relay) } else { None }),
                 power_w: last[i].and_then(|r| r.power_dw).map(|p| p as f32 / 10.0),
+                voltage_v: last[i].and_then(|r| r.voltage_dv).map(|v| v as f32 / 10.0),
+                current_ma: last[i].and_then(|r| r.current_ma).map(|c| c as u32),
                 keep_on: pc.keep_on, charger: cfg.charge.enabled && pc.index == cfg.charge.target_plug,
                 hold: self.holds[i], always_on: self.keepon[i].state().label().into(),
             });
@@ -1355,6 +1362,7 @@ impl Engine {
                 ao_fails: self.keepon[i].switch_fails(), ao_offline_secs: self.keepon[i].offline_since().map(|t| t.elapsed().as_secs()),
             });
         }
+        st.flow = flow_now(cfg, st.ac, st.charging, self.detail.rate_mw, &live_plugs);
         self.publish_live(cfg, &st, &live_plugs);
         self.last_live = Some((st.clone(), live_plugs));
         let dir = cfg.log_dir.clone();
@@ -1407,10 +1415,12 @@ impl Engine {
                 "power_w": p.power_w, "voltage_v": p.voltage_v, "current_ma": p.current_ma, "energy_wh": p.energy_wh, "keep_on": p.keep_on, "charger": p.charger, "poll_secs": p.poll_secs,
                 "hold": match p.hold { Some(true) => "on", Some(false) => "off", None => "auto" },
                 "always_on": { "state": p.always_on, "restores_30min": p.ao_restores, "switch_fails": p.ao_fails, "offline_s": p.ao_offline_secs } })).collect::<Vec<_>>(),
+            "flow": st.flow,
         });
+        let flowv = st.flow.clone();
         let (cfg, pct, detail, plugs) = (cfg.clone(), if st.battery_valid { Some(st.pct) } else { None }, st.detail, plugs.to_vec());
         self.disk.run(move |d| {
-            d.live.push_sample(now, pct, &detail, &plugs);
+            d.live.push_sample(now, pct, &detail, &plugs, &flowv);
             if let Err(e) = d.live.write(&cfg, snap) {
                 crate::logger::log_limited(crate::logger::Level::Warn, "live-write", Duration::from_secs(600), &format!("[BT-S401] cannot write live.js: {e}"));
             }
@@ -1778,4 +1788,12 @@ pub fn save_last_good(cfg: &Config) {
             let _ = std::fs::write(&p, t);
         }
     }
+}
+
+/// v2.6 power-flow model from the latest plug and battery readings and the hw thread's component values.
+fn flow_now(cfg: &Config, ac: bool, charging: bool, batt_mw: Option<i32>, plugs: &[crate::live::PlugLive]) -> serde_json::Value {
+    let pn = |idx: u8| plugs.iter().find(|p| p.index == idx).map(|p| crate::hw::PlugNow { online: p.online, relay: p.relay, w: p.power_w, v: p.voltage_v, ma: p.current_ma }).unwrap_or_default();
+    let charger = cfg.charge.target_plug;
+    let socket = if charger == 1 { 2 } else { 1 };
+    crate::hw::flow(cfg.telemetry.chain, cfg.telemetry.charger_efficiency, ac, charging, batt_mw, pn(charger), pn(socket), crate::hw::latest())
 }

@@ -106,6 +106,20 @@ pub fn local_civil(ts: u32) -> Civil {
     civil_with_offset(ts, off)
 }
 
+/// Local wall-clock time → unix seconds (uses the system time zone, including DST, via `local_civil`).
+pub fn local_to_unix(y: i32, mo: u32, d: u32, h: u32, mi: u32, se: u32) -> Option<u32> {
+    if !(1..=12).contains(&mo) || !(1..=31).contains(&d) || h > 23 || mi > 59 || se > 60 { return None; }
+    let naive = days_from_civil(y, mo, d) * 86_400 + (h * 3600 + mi * 60 + se) as i64;
+    if !(0..=u32::MAX as i64).contains(&naive) { return None; }
+    let mut t = naive;
+    for _ in 0..2 {
+        let c = local_civil(t.clamp(0, u32::MAX as i64) as u32);
+        let shown = days_from_civil(c.year, c.month, c.day) * 86_400 + (c.hour * 3600 + c.min * 60 + c.sec) as i64;
+        t += naive - shown;
+    }
+    (0..=u32::MAX as i64).contains(&t).then_some(t as u32)
+}
+
 /// `YYYY_MM` partition suffix for a timestamp (local time).
 pub fn month_key(ts: u32) -> String {
     local_civil(ts).ym()

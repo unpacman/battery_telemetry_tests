@@ -28,6 +28,8 @@ mod engine;
 mod errcodes;
 mod export;
 mod health;
+mod hw;
+mod hwnative;
 mod history;
 mod keepon;
 mod maint;
@@ -157,6 +159,7 @@ fn main() {
         "import-cloud" => cmd_import_cloud(&args, &pos[1..], flag("--dry-run")),
         "cloud" => cmd_cloud(&args),
         "health" => cmd_health(&args, &pos[1..]),
+        "telemetry" => cmd_telemetry(&args, &pos[1..]),
         "report" => cmd_report(&args, pos.get(1).map(|s| s.as_str())),
         "plug-enable" => {
             let n = pos.get(1).and_then(|v| v.parse::<usize>().ok()).unwrap_or(0);
@@ -189,6 +192,7 @@ const HELP: &str = "battery_telemetry <command> [--config path]
   import <history.json> [--dry-run] [--force]   report [out.csv]   (daily summary)
   import-cloud <bt_cloudstats.json> [--dry-run]   cloud   (list the stored Tuya-cloud history per device)
   health [report|json|import [battery-report.xml]|test snapshot|capacity|resistance|import|cancel]
+  telemetry [status|probe|import|archive|cancel]
   explain [BT-Xnnn|--markdown]   gen-demo [days]     version   (tray icon preview: battery_tray.exe --png <pct> <out.png>)
 Docs: README.md (users)  DEVELOPER.md (developers, error-code table)\n";
 
@@ -378,6 +382,41 @@ fn cmd_health(args: &[String], pos: &[&String]) -> i32 {
         },
         "test" => ask(pos.get(1).map(|s| s.as_str()).unwrap_or("")),
         other => { eprintln!("unknown health command '{other}' (report | json | import [file] | test <name>)"); 2 }
+    }
+}
+
+/// v2.6 laptop hardware telemetry.  `status` reads the stored history (read-only); `probe` lists the native sources
+/// on this machine; `import` / `archive` / `cancel` ask the running service (one writer for the history files).
+fn cmd_telemetry(args: &[String], pos: &[&String]) -> i32 {
+    let cfg = match load_cfg(args) { Ok(c) => c, Err(e) => fatal(&e) };
+    let ask = |w: &str| -> i32 {
+        let p = cfg.log_dir.join("control").join(hw::JOB_REQ);
+        match std::fs::write(&p, w) {
+            Ok(()) => { println!("Requested '{w}' from the service. Progress appears on the dashboard (Data & archives) and in daemon.log."); 0 }
+            Err(e) => { eprintln!("ERROR: cannot write {}: {e}", p.display()); 1 }
+        }
+    };
+    match pos.first().map(|s| s.as_str()).unwrap_or("status") {
+        "status" => {
+            let all = hw::read_range(&cfg.log_dir, 0, u32::MAX);
+            println!("Open Hardware Monitor folder: {}", cfg.telemetry.ohm_dir.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "(not set)".into()));
+            println!("Stored laptop telemetry: {} minutes", all.len());
+            if let (Some(a), Some(b)) = (all.first(), all.last()) {
+                println!("  from {} to {}", timeutil::local_civil(a.ts).stamp(), timeutil::local_civil(b.ts).stamp());
+                println!("  imported from history: {} · live: {}", all.iter().filter(|r| r.flags & hw::F_IMPORTED != 0).count(), all.iter().filter(|r| r.flags & hw::F_IMPORTED == 0).count());
+            }
+            if let Some(d) = &cfg.telemetry.ohm_dir {
+                let c = timeutil::local_civil(timeutil::now_unix());
+                let (s, errs) = hw::sources(d, (c.year, c.month as u32, c.day as u32));
+                println!("Open Hardware Monitor days available: {} ({} in zip archives){}", s.len(), s.iter().filter(|x| matches!(x, hw::Source::Zip(..))).count(),
+                    if errs.is_empty() { String::new() } else { format!(" — problems: {}", errs.join("; ")) });
+            }
+            for (n, b) in hw::archives(&cfg.archive.archive_dir) { println!("  archive {n}: {:.1} MB", b as f64 / 1e6); }
+            0
+        }
+        "probe" => { println!("{}", hwnative::probe()); 0 }
+        w @ ("import" | "archive" | "cancel") => ask(w),
+        other => { eprintln!("unknown telemetry command '{other}' (status | probe | import | archive | cancel)"); 2 }
     }
 }
 

@@ -240,6 +240,28 @@ pub struct ArchiveCfg {
     pub auto_archive: bool,
 }
 
+/// v2.6 laptop hardware telemetry ([TELEMETRY])
+#[derive(Debug, Clone)]
+pub struct TelemetryCfg {
+    /// Open Hardware Monitor folder (its CSV logs and OpenHardwareMonitor.zip); empty = not used
+    pub ohm_dir: Option<PathBuf>,
+    /// charger plug plugged into the always-on socket (its reading includes the charger) or separate sockets
+    pub chain: bool,
+    /// AC adapter efficiency used to estimate the laptop's DC input from the charger plug's wall power
+    pub charger_efficiency: f64,
+    /// native NVIDIA GPU readings: auto (only when OHM provides none) | on | off
+    pub native_gpu: String,
+    /// native CPU power from Windows Energy Meter counters
+    pub native_cpu: bool,
+    /// import new OHM history automatically (closed days, once a day)
+    pub auto_import: bool,
+    /// pack closed months of raw OHM CSVs into monthly 7-Zip archives
+    pub archive_ohm: bool,
+    pub archive_after_days: u32,
+    /// delete loose OHM CSVs after their month archive tested OK (config.ini only)
+    pub archive_delete_originals: bool,
+}
+
 #[derive(Debug, Clone)]
 pub struct VisualCfg {
     pub currency: String,
@@ -274,6 +296,7 @@ pub struct Config {
     pub net: NetCfg,
     pub backfill: BackfillCfg,
     pub charge: ChargeCfg,
+    pub telemetry: TelemetryCfg,
     pub archive: ArchiveCfg,
     pub visual: VisualCfg,
 }
@@ -485,6 +508,17 @@ impl Config {
                 archive_dir: resolve(&base, &env_path("BT_ARCHIVE_DIR").unwrap_or_else(|| ini.string(a, "archive_directory", "./archives"))),
                 delete_after_archive: ini.boolean(a, "delete_after_archive", false),
                 auto_archive: ini.boolean(a, "auto_archive", true),
+            },
+            telemetry: TelemetryCfg {
+                ohm_dir: { let v = ini.string("TELEMETRY", "ohm_directory", ""); if v.trim().is_empty() { None } else { Some(resolve(&base, &v)) } },
+                chain: !ini.string("TELEMETRY", "topology", "chain").eq_ignore_ascii_case("separate"),
+                charger_efficiency: ini.float("TELEMETRY", "charger_efficiency", 0.88).clamp(0.5, 1.0),
+                native_gpu: crate::settings::validate("TELEMETRY.native_gpu", &ini.string("TELEMETRY", "native_gpu", "auto")).unwrap_or_else(|_| "auto".into()),
+                native_cpu: ini.boolean("TELEMETRY", "native_cpu", true),
+                auto_import: ini.boolean("TELEMETRY", "auto_collect", true),
+                archive_ohm: ini.boolean("TELEMETRY", "archive_ohm", false),
+                archive_after_days: ini.int("TELEMETRY", "archive_after_days", 45).clamp(32, 3650) as u32,
+                archive_delete_originals: ini.boolean("TELEMETRY", "archive_delete_originals", false),
             },
             visual: VisualCfg {
                 currency: ini.string("VISUALIZER", "currency_symbol", "₹"),

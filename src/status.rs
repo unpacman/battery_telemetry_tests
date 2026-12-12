@@ -34,6 +34,9 @@ pub struct PlugStatus {
     pub checked: bool,
     pub relay: Option<bool>,
     pub power_w: Option<f32>,
+    /// v2.6: mains voltage and current measured by the plug
+    pub voltage_v: Option<f32>,
+    pub current_ma: Option<u32>,
     pub keep_on: bool,
     pub charger: bool,
     /// MANUAL HOLD: None = automatic, Some(true) = held ON, Some(false) = held OFF
@@ -105,6 +108,8 @@ pub struct Status {
     pub charge_off_above: u8,
     pub charge_enabled: bool,
     pub detail: BattDetail,
+    /// v2.6 power-flow model (hw::flow): laptop draw, components, other devices on the socket
+    pub flow: Value,
 }
 
 impl Status {
@@ -120,8 +125,9 @@ impl Status {
             "keep_on_paused_until": self.keep_on_paused_until,
             "plugs": self.plugs.iter().map(|p| json!({
                 "index": p.index, "name": p.name, "online": p.online, "checked": p.checked, "relay": p.relay,
-                "power_w": p.power_w, "keep_on": p.keep_on, "charger": p.charger,
+                "power_w": p.power_w, "voltage_v": p.voltage_v, "current_ma": p.current_ma, "keep_on": p.keep_on, "charger": p.charger,
                 "hold": match p.hold { Some(true) => "on", Some(false) => "off", None => "auto" }, "always_on": p.always_on })).collect::<Vec<_>>(),
+            "flow": self.flow,
         })
     }
 
@@ -158,11 +164,14 @@ impl Status {
                 checked: p["checked"].as_bool().unwrap_or(true),
                 relay: p["relay"].as_bool(),
                 power_w: p["power_w"].as_f64().map(|x| x as f32),
+                voltage_v: p["voltage_v"].as_f64().map(|x| x as f32),
+                current_ma: p["current_ma"].as_u64().map(|x| x.min(100_000) as u32),
                 keep_on: p["keep_on"].as_bool().unwrap_or(false),
                 charger: p["charger"].as_bool().unwrap_or(false),
                 hold: match p["hold"].as_str() { Some("on") => Some(true), Some("off") => Some(false), _ => None },
                 always_on: p["always_on"].as_str().unwrap_or("").chars().take(16).collect(),
             }).collect()).unwrap_or_default(),
+            flow: v.get("flow").cloned().unwrap_or(Value::Null),
         }
     }
 
@@ -291,8 +300,8 @@ mod tests {
     }
     fn sample() -> Status {
         Status { ts: 1000, pid: 7, version: "2.3.0".into(), mode: "service".into(), battery_valid: true, pct: 42, ac: true, charging: true,
-            plugs: vec![PlugStatus { index: 2, name: "Always-On Socket".into(), online: true, checked: true, relay: Some(true), power_w: Some(65.2), keep_on: true, charger: false, hold: None, always_on: "on".into() }],
-            keep_on_paused_until: 0, charge_on_below: 15, charge_off_above: 75, charge_enabled: true, detail: BattDetail { rate_mw: Some(-9000), voltage_mv: Some(12000), cap_mwh: Some(30000), full_mwh: Some(40000), design_mwh: Some(50000), cycles: Some(120) } }
+            plugs: vec![PlugStatus { index: 2, name: "Always-On Socket".into(), online: true, checked: true, relay: Some(true), power_w: Some(65.2), voltage_v: None, current_ma: None, keep_on: true, charger: false, hold: None, always_on: "on".into() }],
+            keep_on_paused_until: 0, charge_on_below: 15, charge_off_above: 75, charge_enabled: true, detail: BattDetail { rate_mw: Some(-9000), voltage_mv: Some(12000), cap_mwh: Some(30000), full_mwh: Some(40000), design_mwh: Some(50000), cycles: Some(120) }, flow: Value::Null }
     }
     #[test]
     fn status_roundtrip_and_staleness() {
