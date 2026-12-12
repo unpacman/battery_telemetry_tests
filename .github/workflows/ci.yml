@@ -109,6 +109,10 @@ jobs:
             $u = 'file:///' + ("$d\exports\dashboard.html" -replace '\\','/') + "#$t"
             & $edge --headless=new --disable-gpu --hide-scrollbars --window-size=1600,1300 --virtual-time-budget=4000 "--screenshot=$PWD\shots\win_$t.png" $u 2>$null | Out-Null } }
           Get-ChildItem shots | Format-Table Name, Length
+          # also into the log (base64, 4000-char lines "B64|name|chunk"), so the rendering can be inspected without
+          # downloading artifacts
+          foreach ($f in Get-ChildItem shots -Filter *.png) { $b = [Convert]::ToBase64String([IO.File]::ReadAllBytes($f.FullName))
+            for ($i = 0; $i -lt $b.Length; $i += 4000) { "B64|$($f.Name)|" + $b.Substring($i, [Math]::Min(4000, $b.Length - $i)) } }
       - name: Package
         id: pkg
         shell: pwsh
