@@ -679,7 +679,7 @@ fn apply_link(args: &[String]) -> bool {
             Ok(super::settings::Action::Menu) => open_menu_admin(&exe_dir),
             Ok(super::settings::Action::EditConfig) => edit_config(&exe_dir),
             Ok(super::settings::Action::OpenLogs) => open(&data_dir),
-            Ok(super::settings::Action::PollNow) | Ok(super::settings::Action::Health(_)) => {}
+            Ok(super::settings::Action::PollNow) | Ok(super::settings::Action::Health(_)) | Ok(super::settings::Action::Telemetry(_)) => {}
             // v2.4 "Update history": regenerate the dashboard page (the page reloads itself a few seconds later)
             Ok(super::settings::Action::Rebuild) => {
                 use std::os::windows::process::CommandExt;

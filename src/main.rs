@@ -372,7 +372,7 @@ fn cmd_health(args: &[String], pos: &[&String]) -> i32 {
             None => ask("import"),
             Some(f) => {
                 let rep = match std::fs::read(f).map_err(|e| e.to_string()).and_then(|b| health::parse_windows_report(&String::from_utf8_lossy(&b))) { Ok(r) => r, Err(e) => { eprintln!("ERROR: {e}"); return 1; } };
-                let recs = health::import_records(&rep, timeutil::now_unix());
+                let recs = health::import_records(&rep, timeutil::now_unix(), &health::known_windows(&cfg.log_dir));
                 let mut db = health::Db::load(&cfg.log_dir);
                 match db.append(recs) {
                     Ok(n) => { println!("Imported {} new record(s) ({} history entries in the report).", n.saturating_sub(1), rep.history.len()); 0 }

@@ -528,7 +528,7 @@ pub fn ir_from_samples(s: &[(f64, u32, i32)]) -> Option<(f64, f64, usize)> {
 
 /// One day of health observations.
 #[derive(Clone, Copy, Debug)]
-pub struct Point { pub day: f64, pub pct: f64, pub src: u8, pub design: u32, pub full: u32, pub cover: f64 }
+pub struct Point { pub day: f64, pub pct: f64, pub src: u8, pub design: u32, pub full: u32, pub cover: f64, pub pack: u8 }
 
 /// Thresholds used for the readiness verdict and projections (percent of design capacity).  80 % is the common
 /// "end of first life" definition used by laptop makers and IEEE 1625-style warranties; below 60 % runtime loss is
@@ -544,8 +544,18 @@ fn date(ts_day: f64) -> String {
 /// Daily health series (driver snapshots preferred over Windows-report entries on the same day) for the *current*
 /// battery (data before the last battery change / design-capacity change is excluded), plus battery-change days.
 pub fn daily_series(recs: &[Rec]) -> (Vec<Point>, Vec<f64>) {
+    let (all, changes) = daily_series_all(recs);
+    let cur = all.last().map(|p| p.pack).unwrap_or(0);
+    (all.into_iter().filter(|p| p.pack == cur).collect(), changes)
+}
+
+/// Every day of every battery pack (v2.6: earlier packs are kept for display; `pack` counts battery changes).
+/// A change is the first entry Windows flags as "battery changed" (rising edge), or a design-capacity change.
+pub fn daily_series_all(recs: &[Rec]) -> (Vec<Point>, Vec<f64>) {
     use std::collections::BTreeMap;
-    let mut days: BTreeMap<i64, (Vec<(f64, u32, u32)>, Vec<(f64, u32, u32)>)> = BTreeMap::new();
+    let mut days: BTreeMap<(u8, i64), (Vec<(f64, u32, u32)>, Vec<(f64, u32, u32)>)> = BTreeMap::new();
+    let mut pack = 0u8;
+    let mut prev_changed = false;
     let mut changes = vec![];
     let mut last_design: Option<u32> = None;
     let mut obs: Vec<(u32, u32, u32, u8, bool)> = vec![];
@@ -564,17 +574,19 @@ pub fn daily_series(recs: &[Rec]) -> (Vec<Point>, Vec<f64>) {
     obs.sort_by_key(|o| o.0);
     for (ts, full, design, src, changed) in obs {
         let design_changed = last_design.map_or(false, |d| (d as f64 - design as f64).abs() / d as f64 > 0.02);
-        if changed || design_changed { changes.push(day_of(ts)); days.clear(); }
+        let rising = changed && !prev_changed;
+        if src == 1 { prev_changed = changed; }
+        if (rising || design_changed) && last_design.is_some() { changes.push(day_of(ts)); pack = pack.saturating_add(1); }
         last_design = Some(design);
-        let e = days.entry(day_of(ts) as i64).or_default();
+        let e = days.entry((pack, day_of(ts) as i64)).or_default();
         let h = full as f64 / design as f64 * 100.0;
         if src == 0 { e.0.push((h, full, design)) } else { e.1.push((h, full, design)) }
     }
-    let pts = days.into_iter().filter_map(|(d, (drv, win))| {
+    let pts = days.into_iter().filter_map(|((pk, d), (drv, win))| {
         let (v, src) = if !drv.is_empty() { (drv, 0) } else if !win.is_empty() { (win, 1) } else { return None };
         let m = stats::median(&v.iter().map(|x| x.0).collect::<Vec<_>>());
         let last = v.last().unwrap();
-        Some(Point { day: d as f64, pct: m, src, design: last.2, full: last.1, cover: if src == 0 { 1.0 } else { cover.get(&d).copied().unwrap_or(1.0) } })
+        Some(Point { day: d as f64, pct: m, src, design: last.2, full: last.1, cover: if src == 0 { 1.0 } else { cover.get(&d).copied().unwrap_or(1.0) }, pack: pk })
     }).collect();
     (pts, changes)
 }
@@ -851,6 +863,18 @@ pub fn analyse(db: &Db, now: u32, current: Option<&BattDetail>) -> Value {
     let readiness = json!({"kind":"assessment","level":lvl,"label":LABELS[lvl],
         "reasons":reasons,"detail":"A judgement from the figures above, not a measurement."});
 
+    // v2.6: earlier battery packs stay visible (their own summary; never mixed into the current pack's trend)
+    let (every, _) = daily_series_all(recs);
+    let cur_pack = every.last().map(|p| p.pack).unwrap_or(0);
+    let previous: Vec<Value> = every.iter().filter(|p| p.pack != cur_pack).map(|p| json!([(p.day*DAY) as u64, r2(p.pct), p.src, p.pack])).collect();
+    let packs: Vec<Value> = (0..=cur_pack).filter_map(|k| {
+        let v: Vec<&Point> = every.iter().filter(|p| p.pack == k).collect();
+        let (f, l) = (v.first()?, v.last()?);
+        let fit = if v.len() >= 8 && l.day - f.day >= 30.0 { stats::theil_sen(&v.iter().map(|p| p.day).collect::<Vec<_>>(), &v.iter().map(|p| p.pct).collect::<Vec<_>>()) } else { None };
+        Some(json!({"pack": k, "current": k == cur_pack, "from": date(f.day), "to": date(l.day), "days": v.len(), "design_mwh": l.design,
+            "first_pct": r1(f.pct), "last_pct": r1(l.pct), "first_full_mwh": f.full, "last_full_mwh": l.full,
+            "pct_per_year": fit.map(|f| r2(f.slope * YEAR_DAYS)), "ci": fit.map(|f| json!([r2(f.lo * YEAR_DAYS), r2(f.hi * YEAR_DAYS)])), "kind": "estimated"}))
+    }).collect();
     let series: Vec<Value> = all_pts.iter().enumerate().map(|(i, p)| json!([(p.day*DAY) as u64, r2(p.pct), p.src, out_mask[i] as u8])).collect();
     let est_series: Vec<Value> = sess_dis.iter().filter_map(|s| s.3.or(now_design).map(|d| json!([s.0, r2(s.1 / d as f64 * 100.0)]))).collect();
     let tests: Vec<Value> = recs.iter().rev().filter_map(|r| if let Rec::Test { ts, name, ok, summary, data } = r { Some(json!({"ts":ts,"name":name,"ok":ok,"summary":summary,"data":data})) } else { None }).take(40).collect();
@@ -864,7 +888,7 @@ pub fn analyse(db: &Db, now: u32, current: Option<&BattDetail>) -> Value {
             "detail": "Read from the battery's fuel gauge. Its full-charge capacity is the gauge's own learned value."
         },
         "derived": { "health_pct": health_now.map(r1), "detail": "full-charge ÷ design capacity" },
-        "series": series, "estimate_series": est_series,
+        "series": series, "estimate_series": est_series, "previous_series": previous, "packs": packs,
         "trend": trend, "rates": rates, "onset": onset, "acceleration": accel,
         "projection": proj, "readiness": readiness,
         "estimates": { "capacity": cap_est, "gauge": gauge_v, "runtime": runtime, "resistance": ir_v, "standby_drain": drain_v },
@@ -1029,21 +1053,33 @@ pub fn windows_report_xml(log_dir: &Path) -> Result<String, String> {
 }
 
 /// Turn a parsed report into records + a test result.
-pub fn import_records(rep: &WinReport, now: u32) -> Vec<Rec> {
+/// `known` = Windows-report periods already stored (ts, te): they are reported as already present, not as new.
+pub fn import_records(rep: &WinReport, now: u32, known: &std::collections::HashSet<(u32, u32)>) -> Vec<Rec> {
     let mut recs = rep.history.clone();
+    let fresh = rep.history.iter().filter(|r| match r { Rec::Win { ts, te, .. } => !known.contains(&(*ts, *te)), _ => true }).count();
     let span = rep.history.first().zip(rep.history.last()).map(|(a, b)| format!(" covering {} → {}", date(day_of(a.ts())), date(day_of(b.ts())))).unwrap_or_default();
     let changed = rep.history.iter().filter(|r| matches!(r, Rec::Win { changed: true, .. })).count();
     recs.push(Rec::Test { ts: now, name: "import".into(), ok: true,
-        summary: format!("Imported {} capacity entries from the Windows battery report{span}{}.", rep.history.len(), if changed > 0 { format!("; Windows recorded {changed} battery change(s)") } else { String::new() }),
-        data: json!({"kind":"reported","entries":rep.history.len(),"battery":rep.battery,"source":"powercfg /batteryreport"}) });
+        summary: if fresh == 0 && !rep.history.is_empty() {
+            format!("Windows battery report read: all {} capacity entries{span} were already imported — nothing new.", rep.history.len())
+        } else {
+            format!("Imported {fresh} new capacity entr{} from the Windows battery report ({} in the report{span}, {} already present){}. See Battery health → Capacity over time.",
+                if fresh == 1 { "y" } else { "ies" }, rep.history.len(), rep.history.len() - fresh, if changed > 0 { "; Windows marks a battery replacement in this period".to_string() } else { String::new() })
+        },
+        data: json!({"kind":"reported","entries":rep.history.len(),"new":fresh,"already":rep.history.len()-fresh,"battery":rep.battery,"source":"powercfg /batteryreport"}) });
     recs
+}
+
+/// Windows-report periods already in the store (read-only scan; the disk thread is the only writer).
+pub fn known_windows(log_dir: &Path) -> std::collections::HashSet<(u32, u32)> {
+    Db::load(log_dir).recs.iter().filter_map(|r| if let Rec::Win { ts, te, .. } = r { Some((*ts, *te)) } else { None }).collect()
 }
 
 pub fn spawn_import(cfg: std::sync::Arc<crate::config::Config>, disk: crate::workers::Disk, running: std::sync::Arc<std::sync::atomic::AtomicBool>) {
     let _ = std::thread::Builder::new().name("health-import".into()).stack_size(512 * 1024).spawn(move || {
         let now = crate::timeutil::now_unix();
         let recs = match windows_report_xml(&cfg.log_dir).and_then(|x| parse_windows_report(&x)) {
-            Ok(rep) => import_records(&rep, now),
+            Ok(rep) => import_records(&rep, now, &known_windows(&cfg.log_dir)),
             Err(e) => vec![Rec::Test { ts: now, name: "import".into(), ok: false, summary: format!("Import failed: {e}"), data: Value::Null }],
         };
         running.store(false, std::sync::atomic::Ordering::Relaxed);

@@ -98,6 +98,7 @@ try:
     check("series includes the imported history", wait(lambda: len(hjs()["series"]) >= 11))
     ask("import"); wait(lambda: len(tests("import")) == 2)
     check("re-import adds no duplicates", len([r for r in recs() if r["t"] == "win"]) == 11)
+    check("re-import says nothing new", "nothing new" in tests("import")[-1]["sum"], tests("import")[-1]["sum"])
     print("H5 capacity check")
     ask("capacity")
     check("live state shows the armed check", wait(lambda: now_js()["health"]["capacity"] is not None))

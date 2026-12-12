@@ -534,6 +534,10 @@ pub mod apply {
             let nonce = read_nonce(data_dir).ok_or("the monitoring service is not running (no live.js) - start it first")?;
             if n != nonce { return Err("security token does not match - reload the dashboard page and try again".to_string()); }
             if act == settings::Action::PollNow { write_atomic(&data_dir.join("control").join("poll_now.req"), "1")?; }
+            if let settings::Action::Telemetry(i) = act {
+                let name = settings::HW_JOBS.get(i as usize).ok_or("unknown laptop-telemetry job")?;
+                write_atomic(&data_dir.join("control").join("hw_job.req"), name)?;
+            }
             if let settings::Action::Health(i) = act {
                 let name = settings::HEALTH_TESTS.get(i as usize).ok_or("unknown battery-health test")?;
                 write_atomic(&data_dir.join("control").join("health_test.req"), name)?;

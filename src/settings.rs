@@ -203,7 +203,10 @@ pub fn schema_json() -> serde_json::Value {
 /// Fixed set of things a `batterytelemetry://action?n=<nonce>&a=<name>` link may ask for.  No paths, no commands, no
 /// arguments: the applet decides what each name does.  Same per-run nonce as Apply.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Action { Menu, EditConfig, OpenLogs, PollNow, Rebuild, Health(u8) }
+pub enum Action { Menu, EditConfig, OpenLogs, PollNow, Rebuild, Health(u8), Telemetry(u8) }
+
+/// v2.6 laptop-telemetry jobs a dashboard link may request (`a=hw&t=<name>`).
+pub const HW_JOBS: [&str; 3] = ["import", "archive", "cancel"];
 
 /// v2.5 battery-health diagnostics a dashboard link may request (`a=health&t=<name>`); same names as health::TESTS.
 pub const HEALTH_TESTS: [&str; 5] = ["snapshot", "import", "capacity", "resistance", "cancel"];
@@ -231,14 +234,25 @@ pub fn parse_action(url: &str) -> Option<Result<(String, Action), String>> {
         let (k, v) = part.split_once('=').unwrap_or((part, ""));
         match k {
             "n" => nonce = v.chars().take(64).collect(),
-            "t" => test = match HEALTH_TESTS.iter().position(|t| *t == v) { Some(i) => Some(i as u8), None => return Some(Err(format!("unknown battery-health test '{}'", v.chars().take(20).collect::<String>()))) },
-            "a" => act = match v { "menu" => Some(Action::Menu), "config" => Some(Action::EditConfig), "logs" => Some(Action::OpenLogs), "poll" => Some(Action::PollNow), "rebuild" => Some(Action::Rebuild), "health" => Some(Action::Health(255)), _ => return Some(Err(format!("unknown action '{}'", v.chars().take(20).collect::<String>()))) },
+            "t" => test = Some(v.chars().take(20).collect::<String>()),
+            "a" => act = match v { "menu" => Some(Action::Menu), "config" => Some(Action::EditConfig), "logs" => Some(Action::OpenLogs), "poll" => Some(Action::PollNow), "rebuild" => Some(Action::Rebuild), "health" => Some(Action::Health(255)), "hw" => Some(Action::Telemetry(255)), _ => return Some(Err(format!("unknown action '{}'", v.chars().take(20).collect::<String>()))) },
             _ => {}
         }
     }
     if nonce.len() < 16 { return Some(Err("missing security token (n=)".into())); }
     if act == Some(Action::Health(255)) {
-        act = match test { Some(i) => Some(Action::Health(i)), None => return Some(Err("no battery-health test given (t=)".into())) };
+        act = match test.as_deref().map(|t| HEALTH_TESTS.iter().position(|x| *x == t)) {
+            Some(Some(i)) => Some(Action::Health(i as u8)),
+            Some(None) => return Some(Err(format!("unknown battery-health test '{}'", test.unwrap_or_default()))),
+            None => return Some(Err("no battery-health test given (t=)".into())),
+        };
+    }
+    if act == Some(Action::Telemetry(255)) {
+        act = match test.as_deref().map(|t| HW_JOBS.iter().position(|x| *x == t)) {
+            Some(Some(i)) => Some(Action::Telemetry(i as u8)),
+            Some(None) => return Some(Err(format!("unknown laptop-telemetry job '{}'", test.unwrap_or_default()))),
+            None => return Some(Err("no laptop-telemetry job given (t=)".into())),
+        };
     }
     Some(act.map(|a| (nonce, a)).ok_or_else(|| "no action given (a=)".to_string()))
 }
@@ -278,6 +292,8 @@ mod tests {
         assert!(matches!(parse_action(&format!("batterytelemetry://action?{n}&a=health")), Some(Err(_))));
         assert!(matches!(parse_action(&format!("batterytelemetry://action?{n}&a=health&t=rm%20-rf")), Some(Err(_))));
         assert_eq!(HEALTH_TESTS.len(), 5);
+        assert_eq!(parse_action(&format!("batterytelemetry://action?{n}&a=hw&t=archive")), Some(Ok(("0123456789abcdef0123".into(), Action::Telemetry(1)))));
+        assert!(matches!(parse_action(&format!("batterytelemetry://action?{n}&a=hw&t=format")), Some(Err(_))));
     }
 
     #[test]
