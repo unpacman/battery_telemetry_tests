@@ -595,13 +595,31 @@ fn cmd_plug(args: &[String], pos: &[&String]) -> i32 {
 fn cmd_export(args: &[String], pos: &[&String]) -> i32 {
     let cfg = match load_cfg(args) { Ok(c) => c, Err(e) => fatal(&e) };
     let fmt = pos.first().map(|s| s.as_str()).unwrap_or("csv");
-    let months = export::all_months(&cfg.log_dir);
-    let rows = export::load(&cfg.log_dir, &months);
-    let out = match fmt { "json" => export::to_json(&rows, &cfg), _ => export::to_csv(&rows) };
-    match pos.get(1) {
-        Some(p) => { if let Err(e) = std::fs::write(p, out) { fatal(&e.to_string()) } eprintln!("{} rows → {}", rows.len(), p); }
-        None => print!("{out}"),
+    // v2.6: --from / --to YYYY-MM limit the months; CSV is written one month at a time (bounded memory)
+    let lim = |f: &str| flag_value(args, f).and_then(|m| export::norm_month(&m));
+    let (from, to) = (lim("--from"), lim("--to"));
+    let months: Vec<String> = export::all_months(&cfg.log_dir).into_iter().filter(|m| from.as_ref().map_or(true, |f| m >= f) && to.as_ref().map_or(true, |t| m <= t)).collect();
+    if fmt == "json" {
+        let rows = export::load(&cfg.log_dir, &months);
+        let out = export::to_json(&rows, &cfg);
+        match pos.get(1) { Some(p) => { if let Err(e) = std::fs::write(p, out) { fatal(&e.to_string()) } eprintln!("{} rows → {}", rows.len(), p); } None => print!("{out}") }
+        return 0;
     }
+    use std::io::Write;
+    let mut w: Box<dyn Write> = match pos.get(1) {
+        Some(p) => Box::new(std::io::BufWriter::new(std::fs::File::create(p).unwrap_or_else(|e| fatal(&format!("{p}: {e}"))))),
+        None => Box::new(std::io::BufWriter::new(std::io::stdout())),
+    };
+    let mut n = 0usize;
+    for (k, m) in months.iter().enumerate() {
+        let rows = export::load(&cfg.log_dir, std::slice::from_ref(m));
+        n += rows.len();
+        let csv = export::to_csv(&rows);
+        let body = if k == 0 { csv.as_str() } else { csv.split_once('\n').map(|x| x.1).unwrap_or("") };
+        if w.write_all(body.as_bytes()).is_err() { return 1; }
+    }
+    let _ = w.flush();
+    if let Some(p) = pos.get(1) { eprintln!("{n} rows → {p}"); }
     0
 }
 
