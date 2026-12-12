@@ -22,7 +22,7 @@ check("every call has a label", calls <= set(l.lower() for l in labels), calls -
 top = txt[txt.index(":MENU"):txt.index(":M_SETUP")]
 disp = re.findall(r'if "%C%"=="(\d+)"', top)
 check("top-level dispatches 0-10", sorted(map(int, disp)) == list(range(0, 11)), disp)
-for sub, n in [("M_SETUP", 3), ("M_MANUAL", 2), ("M_CONFIG", 2), ("M_SERVICE", 5), ("M_UPDATE", 2), ("M_DATA", 4), ("M_CLOUD", 2), ("M_ADV", 2)]:
+for sub, n in [("M_SETUP", 3), ("M_MANUAL", 2), ("M_CONFIG", 2), ("M_SERVICE", 5), ("M_UPDATE", 2), ("M_DATA", 9), ("M_CLOUD", 2), ("M_ADV", 2)]:
     i = txt.index(":" + sub + "\n") if (":" + sub + "\n") in txt else txt.index(":" + sub + "\r")
     blk = txt[i:i + 2500].split("\n\n")[0] if False else txt[i:txt.index("goto " + sub, i)]
     nums = re.findall(r'if "%C%"=="(\d+)"', blk)

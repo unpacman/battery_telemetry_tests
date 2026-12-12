@@ -713,9 +713,19 @@ pub fn spawn(sh: std::sync::Arc<crate::engine::Shared>) {
             #[cfg(not(debug_assertions))]
             { 600 }
         };
+        let mut auto_dir: Option<PathBuf> = None;
+        let mut auto_checked = 0u32;
         while !sh.stop.load(Ordering::Relaxed) {
-            let cfg = sh.cfg();
+            let cfg0 = sh.cfg();
             let now = crate::timeutil::now_unix();
+            // `ohm_directory = auto`: look for a running Open Hardware Monitor (again every 2 minutes while not found)
+            if cfg0.telemetry.ohm_auto && (auto_dir.is_none() && now.saturating_sub(auto_checked) >= 120 || auto_checked == 0) {
+                auto_checked = now.max(1);
+                let found = find_ohm_dir();
+                if found.is_some() && found != auto_dir { crate::log_info!("Laptop telemetry: Open Hardware Monitor found in {}", found.as_ref().unwrap().display()); }
+                auto_dir = found;
+            }
+            let cfg = if cfg0.telemetry.ohm_auto && auto_dir.is_some() { let mut c = (*cfg0).clone(); c.telemetry.ohm_dir = auto_dir.clone(); std::sync::Arc::new(c) } else { cfg0 };
             let t = &cfg.telemetry;
             let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 // 1. Open Hardware Monitor
@@ -796,6 +806,44 @@ pub fn spawn(sh: std::sync::Arc<crate::engine::Shared>) {
         }
     });
 }
+
+/// Folder of a running OpenHardwareMonitor.exe (that is where it writes its CSV logs), else common install folders.
+#[cfg(windows)]
+pub fn find_ohm_dir() -> Option<PathBuf> {
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
+    use windows_sys::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION};
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snap != INVALID_HANDLE_VALUE {
+            let mut e: PROCESSENTRY32W = std::mem::zeroed();
+            e.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+            let mut ok = Process32FirstW(snap, &mut e) != 0;
+            while ok {
+                let n = e.szExeFile.iter().position(|c| *c == 0).unwrap_or(e.szExeFile.len());
+                if String::from_utf16_lossy(&e.szExeFile[..n]).eq_ignore_ascii_case("OpenHardwareMonitor.exe") {
+                    let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, e.th32ProcessID);
+                    if !h.is_null() {
+                        let mut buf = [0u16; 1024];
+                        let mut len = buf.len() as u32;
+                        let r = QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut len);
+                        CloseHandle(h);
+                        if r != 0 {
+                            let p = PathBuf::from(String::from_utf16_lossy(&buf[..len as usize]));
+                            if let Some(d) = p.parent() { CloseHandle(snap); return Some(d.to_path_buf()); }
+                        }
+                    }
+                }
+                ok = Process32NextW(snap, &mut e) != 0;
+            }
+            CloseHandle(snap);
+        }
+    }
+    let pf = std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into());
+    [format!(r"{pf}\OpenHardwareMonitor"), format!(r"{pf}\Open Hardware Monitor")].into_iter().map(PathBuf::from).find(|d| d.join("OpenHardwareMonitor.exe").is_file())
+}
+#[cfg(not(windows))]
+pub fn find_ohm_dir() -> Option<PathBuf> { std::env::var("BT_TEST_OHM_DIR").ok().map(PathBuf::from) }
 
 #[cfg(windows)]
 fn background_priority() {

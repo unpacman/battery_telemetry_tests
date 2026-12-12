@@ -191,6 +191,12 @@ echo   1  Daily report ^(CSV^)
 echo   2  Archive old months now
 echo   3  Verify data files ^(offers to repair what it finds^)
 echo   4  Folders: show where everything is, open the exports folder
+echo   5  Battery health: report
+echo   6  Battery health: import the Windows battery report now
+echo   7  Laptop telemetry: status ^(what is stored, sources^)
+echo   8  Laptop telemetry: import Open Hardware Monitor history now
+echo   9  Laptop telemetry: archive closed months ^(7-Zip^) now
+echo   P  Laptop telemetry: probe native sources ^(NVIDIA, Energy Meter^)
 echo.
 echo   0  Back
 set "C="
@@ -199,6 +205,12 @@ if "%C%"=="1" goto REPORT
 if "%C%"=="2" ("%BT%" archive --all --config "%CFG%" & pause & goto BACK)
 if "%C%"=="3" goto VERIFY
 if "%C%"=="4" goto FOLDERS
+if "%C%"=="5" ("%BT%" health --config "%CFG%" & pause & goto BACK)
+if "%C%"=="6" ("%BT%" health test import --config "%CFG%" & pause & goto BACK)
+if "%C%"=="7" ("%BT%" telemetry status --config "%CFG%" & pause & goto BACK)
+if "%C%"=="8" ("%BT%" telemetry import --config "%CFG%" & pause & goto BACK)
+if "%C%"=="9" ("%BT%" telemetry archive --config "%CFG%" & pause & goto BACK)
+if /i "%C%"=="P" ("%BT%" telemetry probe & pause & goto BACK)
 if "%C%"=="0" goto MENU
 goto M_DATA
 

@@ -1054,6 +1054,18 @@ fn cmd_config_migrate(path: &std::path::Path, dry: bool) -> i32 {
             _ => {}
         }
     }
+    // v2.6: the [TELEMETRY] section (laptop component power, power-flow model) with its defaults
+    if !ini.has_section("TELEMETRY") {
+        let tpl = include_str!("../config.ini");
+        if let Some(i) = tpl.find("[TELEMETRY]") {
+            let end = tpl[i + 1..].find("\n[").map(|j| i + 1 + j + 1).unwrap_or(tpl.len());
+            if !new_text.ends_with('\n') { new_text.push('\n'); }
+            new_text.push('\n');
+            new_text.push_str(tpl[i..end].trim_end());
+            new_text.push('\n');
+            changes.push("[TELEMETRY] section added (Open Hardware Monitor found automatically; charger plugged into the Always-On Socket; nothing is archived or deleted by default)".into());
+        }
+    }
     if changes.is_empty() {
         println!("config migrate: nothing to change ({} is already current).", path.display());
     } else if dry {

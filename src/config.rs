@@ -245,6 +245,8 @@ pub struct ArchiveCfg {
 pub struct TelemetryCfg {
     /// Open Hardware Monitor folder (its CSV logs and OpenHardwareMonitor.zip); empty = not used
     pub ohm_dir: Option<PathBuf>,
+    /// `ohm_directory = auto`: find the folder of a running OpenHardwareMonitor.exe
+    pub ohm_auto: bool,
     /// charger plug plugged into the always-on socket (its reading includes the charger) or separate sockets
     pub chain: bool,
     /// AC adapter efficiency used to estimate the laptop's DC input from the charger plug's wall power
@@ -510,7 +512,8 @@ impl Config {
                 auto_archive: ini.boolean(a, "auto_archive", true),
             },
             telemetry: TelemetryCfg {
-                ohm_dir: { let v = ini.string("TELEMETRY", "ohm_directory", ""); if v.trim().is_empty() { None } else { Some(resolve(&base, &v)) } },
+                ohm_dir: { let v = ini.string("TELEMETRY", "ohm_directory", "auto"); if v.trim().is_empty() || v.trim().eq_ignore_ascii_case("auto") { None } else { Some(resolve(&base, &v)) } },
+                ohm_auto: ini.string("TELEMETRY", "ohm_directory", "auto").trim().eq_ignore_ascii_case("auto"),
                 chain: !ini.string("TELEMETRY", "topology", "chain").eq_ignore_ascii_case("separate"),
                 charger_efficiency: ini.float("TELEMETRY", "charger_efficiency", 0.88).clamp(0.5, 1.0),
                 native_gpu: crate::settings::validate("TELEMETRY.native_gpu", &ini.string("TELEMETRY", "native_gpu", "auto")).unwrap_or_else(|_| "auto".into()),

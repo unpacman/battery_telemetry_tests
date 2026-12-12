@@ -140,7 +140,9 @@ try {
   $cfgNew = Get-Content (Join-Path $Inst 'config.ini') -Raw
   Check 'config.ini migrated: keep_on = true added for plug 2' ($cfgNew -match '(?ms)\[SMART_PLUG_2\].*keep_on = true')
   $strip = { param($t) ($t -split "`r?`n" | Where-Object { $_ -notmatch '^keep_on = true$' -and $_.Trim() -ne '' }) -join "`n" }
-  Check 'every other config line unchanged' ((& $strip $cfgNew) -eq (& $strip $cfgText))
+  Check 'v2.6 [TELEMETRY] section appended by the migration' ($cfgNew -match '(?m)^\[TELEMETRY\]' -and $cfgNew -match '(?m)^ohm_directory = auto')
+  $before = ($cfgNew -split '\r?\n\[TELEMETRY\]')[0]
+  Check 'every other config line unchanged' ((& $strip $before) -eq (& $strip $cfgText))
   Check 'config.ini.bak kept' (Test-Path (Join-Path $Inst 'config.ini.bak'))
   Check 'manual hold (plug 1 held ON) preserved' (((Status).plugs | Where-Object index -eq 1).hold -eq 'on' -or (Get-Content (Join-Path $Logs 'control\control.json') -Raw) -match '"hold1":"on"')
   $bk = Get-ChildItem (Join-Path $env:ProgramData 'BatteryTelemetry\backups') -Directory | Sort-Object Name -Descending | Select-Object -First 1
