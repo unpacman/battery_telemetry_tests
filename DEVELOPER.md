@@ -1,10 +1,24 @@
-# Developer guide (v2.5.0)
+# Developer guide (v2.6.0)
 
 ## 1. Layout
 `src/` Rust (one crate, two binaries: `battery_telemetry` = service+CLI, `battery_tray` = applet) · `assets/dashboard.html` single-file SPA (embedded with `include_str!`) · `config.ini` (template) · `tools/tuya_cloud.py` (optional cloud tool, shipped as is) · `scripts/` (menu, updater, packaging) · `tests/` (e2e suites, `tuya_mock.py` mock plug, `mock_tuya_cloud.py`, Windows SCM test) · `.github/workflows/ci.yml` (the only build: Windows + Linux runners).
 
 ## 2. Module map
 config/cfgedit (parse, validate, live edit, migrate) · engine (poll loop, smart charging, manual holds; no file I/O) · keepon (Always-On supervisor) · workers (disk + ctl threads) · tuya/plug (protocol 3.3/3.4/3.5 LAN client) · battery (+ IOCTL charge-rate) · storage/records/logger (binary monthly files) · status/live (service→UI files) · control (UI→service file channel) · settings (whitelist + schema) · export/history/cloud (CSV/JSON, dashboard builder, imports) · archive · netwatch (LAN readiness) · ops (install, update, protocol handler, doctor) · service/win (Windows API) · tray_main/tray_gui/icon (applet) · errcodes (BT-Xnnn).
+
+## 2a-8. v2.6.0 laptop telemetry & power flow (hw.rs, hwnative.rs)
+
+| Piece | Where | Notes |
+|---|---|---|
+| hw thread | `hw::spawn` (5 s loop) | tails today's OHM CSV (`Tail`: header from the top, then only appended bytes, ≤ 4 MB per call), fills gaps from native sources, publishes `hw::LATEST`, appends completed minutes; picks up `control/hw_job.req` (import / archive / cancel) and the daily automatic import (first run 10 min after start; `BT_TEST_HW_IMPORT_DELAY` in debug builds); `ohm_directory = auto` → `find_ohm_dir()` (running OpenHardwareMonitor.exe) |
+| CSV parsing | `ColMap` from OHM's two header lines (sensor ids + names), so any hardware/OHM version maps by name; `parse_time` handles MM/dd vs dd/MM using the file's date; glitches (> 400 W, > 100 %, > 150 °C) dropped | |
+| Store | `logs/hw_YYYY_MM.bin`: 8-byte magic + 30-byte records (ts, flags, 12 × u16 fixed-point; 0xFFFF = missing); one writer (`STORE_LOCK` serialises live appends and job merges); `merge` keeps existing minutes | flags: OHM, native GPU, native CPU, imported |
+| Import | `hw::import`: sources = loose daily CSVs + members of any *.zip in the OHM folder (own zip reader: central directory + streaming raw inflate with miniz_oxide, no temp files); per-source key in `control/hw_import.json` → resumable, duplicate-free; background thread priority | |
+| Archives | `hw::archive_months`: closed months older than `archive_after_days` → 7z a -mx=9 + 7z t; zip members extracted month by month to a temp folder next to the archive; loose CSVs deleted only with `archive_delete_originals` | |
+| Dashboard data | `hw::dashboard_json`: last 3 days per minute, last 60 days per 10 min, older hourly (max fields keep maxima); `hw::info_json` for Data & archives | |
+| Native | `hwnative::Nvml` (nvml.dll via LoadLibrary: power, utilisation, temperature), `hwnative::Emi` (PDH `\Energy Meter(*)\Power`, mW, RAPL_*_PKG/PP0/PP1/DRAM) | `native_gpu = auto` uses NVML only when OHM gives no GPU value (Optimus wake) |
+| Flow model | `hw::flow(chain, eff, ac, charging, batt_mw, charger, socket, latest)` → JSON with kinds; in status.json, live.js and live_now.js (`flow`); ring columns 8–11 = laptop, cpu, gpu, others | |
+| Tray | `logic::menu_lines` (pure, tested) builds the header; `apply_menu_theme` uses uxtheme ordinals 135/136 with [VISUALIZER] theme | |
 
 ## 2a-7. v2.5.0 battery health (health.rs)
 
@@ -479,6 +493,24 @@ Look a code up any time: `battery_telemetry.exe explain BT-P103`.
 
 - **Cause:** control\health_test.req contained a name that is not a known diagnostic.
 - **Fix:** Use the dashboard Health page, the tray menu (Battery health), or `battery_telemetry health test snapshot|import|capacity|resistance|cancel`.
+- **Meanwhile (failsafe):** Nothing else is affected.
+
+## BT-S408 — Laptop telemetry history not written
+
+- **Cause:** hw_YYYY_MM.bin in the log folder could not be written (drive full, read-only or failing).
+- **Fix:** Check free space and the log drive.
+- **Meanwhile (failsafe):** Live component readings still show; minutes are lost while the drive refuses writes.
+
+## BT-S409 — Laptop telemetry thread recovered
+
+- **Cause:** An unexpected internal error in the laptop-telemetry reader (Open Hardware Monitor log parsing or a native source).
+- **Fix:** Nothing to do if it is rare; if it repeats, create a logs ZIP and report it.
+- **Meanwhile (failsafe):** The thread restarts its loop at once; battery, plugs and charging are unaffected.
+
+## BT-W721 — Unknown laptop-telemetry request ignored
+
+- **Cause:** control\hw_job.req contained something other than import, archive or cancel.
+- **Fix:** Use the dashboard (Data & archives) or `battery_telemetry telemetry import|archive|cancel`.
 - **Meanwhile (failsafe):** Nothing else is affected.
 
 ## BT-W701 — Pre-sleep plug OFF failed

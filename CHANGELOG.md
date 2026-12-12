@@ -1,5 +1,39 @@
 # Changelog
 
+## 2.6.0 — 2026-12-12
+
+**Power flow & laptop telemetry** (new)
+- Power flow drawn as wired: Mains → Always-On Socket → Laptop Charger → Laptop ⇄ Battery, with the other devices on
+  the socket as a branch. Correct in every state (charger OFF → laptop on battery while mains and socket stay ON;
+  socket OFF → nothing downstream has power). Configurable for plugs on separate sockets ([TELEMETRY] topology).
+- Laptop draw and component breakdown: CPU cores, integrated graphics, CPU uncore, memory, NVIDIA GPU (reported by the
+  chips) and rest of system (derived). On battery the total is the battery's own reading; on AC an estimate from the
+  charger plug and adapter efficiency. Every value is labelled.
+- Open Hardware Monitor integration: live values from its CSV log (only new bytes are read), automatic folder detection
+  (`ohm_directory = auto`), one-off and daily import of its history including `OpenHardwareMonitor.zip` (read directly,
+  nothing extracted), resumable and duplicate-free, background priority. Own per-minute store (`hw_YYYY_MM.bin`).
+- Native sources so the app does not depend on Open Hardware Monitor: NVIDIA NVML (GPU), Windows Energy Meter
+  counters (CPU, where available); `battery_telemetry telemetry probe` shows what this laptop offers.
+- Optional monthly 7-Zip archives of the raw logs (`archives\ohm\OHM_YYYY-MM.7z`, verified; originals kept unless
+  `archive_delete_originals = true`).
+- Other devices on the Always-On Socket: live, history, energy, cost, charger ON vs OFF.
+
+**Dashboard**
+- New Laptop and Data & archives pages (with a Manual steps guide); plugs side by side; clickable plug states with
+  confirmation; laptop breakdown panel; collision-free labels on the charge track; fluid multi-column layouts that use
+  wide windows; readable long periods (min–max band + average line; dense switch events as ticks); current and voltage
+  hidden by default on plug charts (one click to show); live battery icon in the side bar and browser tab; previous
+  battery pack history on the Battery health page; battery checks confirm when their result is stored (or say why
+  not); a repeated battery-report import says “nothing new”; the theme is shared with the taskbar menu.
+
+**Taskbar menu**
+- Compact and themed (follows the dashboard's appearance setting): live readings with W, V and A per plug, other
+  devices and laptop draw; plug submenus; Tools and Notifications grouped; Always-On state in one word.
+
+**Engineering**
+- New codes BT-S408, BT-S409, BT-W721. `config migrate` adds the [TELEMETRY] section. Control menu: battery-health and
+  laptop-telemetry options. CI: `e2e_hw` (live OHM, flow model, imports, CLI).
+
 ## 2.5.0 — 2026-12-12
 
 **Battery health** (new)
