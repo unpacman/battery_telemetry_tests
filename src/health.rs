@@ -856,7 +856,11 @@ pub fn analyse(db: &Db, now: u32, current: Option<&BattDetail>) -> Value {
     if let Some(m) = proj["thresholds"].as_array().and_then(|a| a.iter().find(|t| t["pct"] == 80.0 && t["reached"] == false)).and_then(|t| t["mid_months"].as_f64()) {
         if m < 6.0 { lvl = lvl.max(1); reasons.push(format!("80 % is projected in about {m:.0} months.")); }
     }
-    if let Some(h) = runtime["full_h"].as_f64() { if h < 1.5 { lvl = lvl.max(2); reasons.push(format!("Estimated runtime at your typical load is only {h:.1} h.")); } }
+    // v2.6: a short runtime with a healthy battery is the load, not wear: it is reported, but it does not ask for a new battery
+    if let Some(h) = runtime["full_h"].as_f64() { if h < 1.5 {
+        if health_now.map_or(true, |x| x < 80.0) { lvl = lvl.max(2); reasons.push(format!("Estimated runtime at your typical load is only {h:.1} h.")); }
+        else { reasons.push(format!("Runtime at your typical load is about {h:.1} h — that comes from the load, not from wear (a new battery would add at most {:.0} %).", (100.0 / health_now.unwrap_or(100.0).max(1.0) - 1.0).max(0.0) * 100.0)); }
+    } }
     if accel["verdict"] == "accelerating" { lvl = lvl.max(1); reasons.push("Degradation has accelerated.".into()); }
     if anomalies.iter().any(|a| a["kind"] == "standby_drain") { reasons.push("High standby drain can also indicate a weak cell.".into()); }
     const LABELS: [&str; 4] = ["Healthy", "Plan ahead", "Prepare a replacement", "Replace soon"];
