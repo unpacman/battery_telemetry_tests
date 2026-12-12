@@ -41,6 +41,14 @@ Set-StrictMode -Version 2
 $ErrorActionPreference = 'Stop'
 $ServiceName = 'BatteryTelemetry'
 $Pkg = $PSScriptRoot
+# A PERSONAL package (SHA256SUMS.txt says so) carries the user's own config.ini: sections the installed config.ini does
+# not have yet (for example [TELEMETRY]) are taken from it instead of the defaults.  The installed config.ini is still
+# never replaced.
+$SectionsFrom = @()
+$PkgSums = Join-Path $Pkg 'SHA256SUMS.txt'
+if ((Test-Path -LiteralPath $PkgSums) -and (Test-Path -LiteralPath (Join-Path $Pkg 'config.ini')) -and (Select-String -LiteralPath $PkgSums -Pattern 'PERSONAL BUILD' -SimpleMatch -Quiet)) {
+  $SectionsFrom = @('--sections-from', (Join-Path $Pkg 'config.ini'))
+}
 $ProgramFiles = @('battery_telemetry.exe', 'battery_tray.exe', 'BatteryTelemetry_Menu.bat', 'tuya_cloud.py', 'README.md', 'DEVELOPER.md', 'CHANGELOG.md', 'SHA256SUMS.txt', 'Update.cmd', 'Update-BatteryTelemetry.ps1')
 # Files earlier versions left in the program folder that this version no longer uses.  They are in the backup, then
 # removed, so the folder holds only what the current version needs (rollback restores them).
@@ -215,7 +223,7 @@ try {
   $r = Invoke-Exe $newExe @('check-config', '--config', $cfg)
   if ($r.Code -ne 0) { Fail "the new version rejects your config.ini:`n$($r.Out)" }
   Say ($r.Out -replace '(?m)^', '   ')
-  $r = Invoke-Exe $newExe @('config', 'migrate', '--dry-run', '--config', $cfg)
+  $r = Invoke-Exe $newExe (@('config', 'migrate', '--dry-run', '--config', $cfg) + $SectionsFrom)
   if ($r.Code -ne 0) { Fail "config migration check failed:`n$($r.Out)" }
   Say ($r.Out -replace '(?m)^', '   ')
   if ($DryRun) { Say ''; Say 'Dry run: nothing was changed.' 'Green'; exit 0 }
@@ -268,7 +276,7 @@ try {
       $s = Join-Path $Pkg $f; $d = Join-Path $dir $f
       if ((Test-Path -LiteralPath $s) -and ((Get-FileHash -LiteralPath $s).Hash -ne (Get-FileHash -LiteralPath $d).Hash)) { Fail "copy verification failed for $f" }
     }
-    $r = Invoke-Exe (Join-Path $dir 'battery_telemetry.exe') @('config', 'migrate', '--config', $cfg)
+    $r = Invoke-Exe (Join-Path $dir 'battery_telemetry.exe') (@('config', 'migrate', '--config', $cfg) + $SectionsFrom)
     if ($r.Code -ne 0) { Fail "config migration failed:`n$($r.Out)" }
     Say ($r.Out -replace '(?m)^', '   ')
 

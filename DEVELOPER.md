@@ -20,6 +20,17 @@ config/cfgedit (parse, validate, live edit, migrate) · engine (poll loop, smart
 | Flow model | `hw::flow(chain, eff, ac, charging, batt_mw, charger, socket, latest)` → JSON with kinds; in status.json, live.js and live_now.js (`flow`); ring columns 8–11 = laptop, cpu, gpu, others | |
 | Tray | `logic::menu_lines` (pure, tested) builds the header; `apply_menu_theme` uses uxtheme ordinals 135/136 with [VISUALIZER] theme | |
 
+## 2a-9. v2.6.0 dashboard data on demand (export.rs view_*)
+
+| Piece | Notes |
+|---|---|
+| `export::dashboard_session` | one pass over all months (one month in memory): overview rows (bucket averages, `OvAcc`, keeps every state change; newest `OV_FULL_DAYS` raw), exact per-day plug energy, month manifest; new session id; writes the newest hist + hw month |
+| `exports\view\<sid>_<hist/hw>_YYYY_MM.js` | `window.BT_VIEW(sid, kind, "YYYY-MM", data)`; written atomically (`.part` → rename) |
+| request path | page → `batterytelemetry://view?s=<sid>&k=hist/hw&m=YYYY-MM[,…]` (≤ 4 months, strict `settings::parse_view`, no token: it can only write view files of the current session) → `battery_tray.exe --apply` → `battery_telemetry.exe view --sid --kind --months` (refuses a stale session) |
+| cleanup | `view_new_session` empties the folder (view files only); the service's daily housekeeping removes view files older than 24 h |
+| page | `wantView(key, window)` from every range bar: spans ≤ 62 days load the overlapping months ± margin; `composeHist` / `composeHw` splice loaded months into the overview; LRU keeps 5 months per kind; `GAP(t)` knows which ranges are full resolution; `kwhRange` uses full data where loaded, else the per-day table + edges |
+| hw sources | `hw::merge_latest` / `merge_minute`: native first, OHM fills; per-field source in `flow.parts.src` |
+
 ## 2a-7. v2.5.0 battery health (health.rs)
 
 **Principle: say what kind of number it is.** Every value the analysis emits carries a kind: *reported* (read from

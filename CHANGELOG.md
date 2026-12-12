@@ -12,10 +12,12 @@
 - Open Hardware Monitor integration: live values from its CSV log (only new bytes are read), automatic folder detection
   (`ohm_directory = auto`), one-off and daily import of its history including `OpenHardwareMonitor.zip` (read directly,
   nothing extracted), resumable and duplicate-free, background priority. Own per-minute store (`hw_YYYY_MM.bin`).
-- Native sources so the app does not depend on Open Hardware Monitor: NVIDIA NVML (GPU), Windows Energy Meter
-  counters (CPU, where available); `battery_telemetry telemetry probe` shows what this laptop offers.
-- Optional monthly 7-Zip archives of the raw logs (`archives\ohm\OHM_YYYY-MM.7z`, verified; originals kept unless
-  `archive_delete_originals = true`).
+- Native readings first: NVIDIA NVML (GPU) and Windows Energy Meter counters (CPU, where available); Open Hardware
+  Monitor only fills what they do not cover. Every live value names its source. `telemetry probe` shows what this
+  laptop offers. NVML is polled on battery only while Open Hardware Monitor runs (a sleeping Optimus GPU stays asleep).
+- Optional monthly 7-Zip archives of the loose raw CSVs (`archives\ohm\OHM_YYYY-MM.7z`, tested); with
+  `archive_delete_originals = true` a CSV is deleted only after its archive tested OK and the day is imported. Days that
+  are only inside OpenHardwareMonitor.zip stay there (no second copy).
 - Other devices on the Always-On Socket: live, history, energy, cost, charger ON vs OFF.
 
 **Dashboard**
@@ -25,6 +27,21 @@
   hidden by default on plug charts (one click to show); live battery icon in the side bar and browser tab; previous
   battery pack history on the Battery health page; battery checks confirm when their result is stored (or say why
   not); a repeated battery-report import says “nothing new”; the theme is shared with the taskbar menu.
+
+- History loads as it is used: the page embeds an overview of everything; full-resolution months for the period on
+  screen (plus a margin) are written for that dashboard run only (`exports\view\`, replaced on every open, leftovers
+  removed after a day) and loaded on demand; at most a few months are held in memory. The page is ~4× smaller.
+  Energy totals stay exact (per-day table computed from every reading).
+- “Check the numbers yourself” on Live: each power-flow figure worked out with the current readings; the Guide explains
+  power, current, energy, cost, battery Wh, health and the derived figures with examples.
+- Data & archives → Manual steps: real Windows commands with this installation's paths and Copy buttons.
+- One layout system: balanced tile rows, numbers that scale with their tile, equal-height columns, no overflow.
+- Optional tech accent style (Settings → Dashboard → Accent style: off / subtle / full); static, no animation.
+- Plug tiles show offline time instead of sample counts (independent of resolution).
+
+**Housekeeping**
+- Daily: removes dashboard detail files older than a day and cloud-fetch scratch folders (`logs\backfill_work`) older
+  than 14 days; each fetch removes its own scratch folder once its results are handed over.
 
 **Taskbar menu**
 - Compact and themed (follows the dashboard's appearance setting): live readings with W, V and A per plug, other

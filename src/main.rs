@@ -1047,7 +1047,7 @@ fn cmd_config(args: &[String], pos: &[&String]) -> i32 {
             #[cfg(not(windows))]
             { println!("{}", path.display()); 0 }
         }
-        "migrate" => cmd_config_migrate(&path, args.iter().any(|a| a == "--dry-run")),
+        "migrate" => cmd_config_migrate(&path, args.iter().any(|a| a == "--dry-run"), flag_value(args, "--sections-from")),
         _ => { eprintln!("usage: config <list|get|set|edit|migrate [--dry-run]>"); 2 }
     }
 }
@@ -1056,7 +1056,7 @@ fn cmd_config(args: &[String], pos: &[&String]) -> i32 {
 /// user set.  Used by the updater (Update.cmd).  Today it only makes the Always-On Socket explicit: a non-charger
 /// plug section with no `keep_on` line gets `keep_on = true` written (v2.4 treats a missing line as ON anyway; writing
 /// it makes the file say what the service does).  An explicit `keep_on = false` is kept and reported.  Idempotent.
-fn cmd_config_migrate(path: &std::path::Path, dry: bool) -> i32 {
+fn cmd_config_migrate(path: &std::path::Path, dry: bool, sections_from: Option<String>) -> i32 {
     let text = match Config::read_text(path) { Ok(t) => t, Err(e) => { eprintln!("ERROR: {e}"); return 1; } };
     let cfg = match Config::from_text(&text, path) { Ok(c) => c, Err(e) => { eprintln!("ERROR: config.ini is not valid, nothing migrated: {e}"); return 1; } };
     let ini = config::Ini::parse(&text);
@@ -1077,14 +1077,19 @@ fn cmd_config_migrate(path: &std::path::Path, dry: bool) -> i32 {
     }
     // v2.6: the [TELEMETRY] section (laptop component power, power-flow model) with its defaults
     if !ini.has_section("TELEMETRY") {
-        let tpl = include_str!("../config.ini");
+        // `--sections-from <file>` (personal packages): take the section from that file when it has one, so choices
+        // made for this user (folder, archiving) arrive with the update; otherwise the template's defaults
+        let own = sections_from.and_then(|f| std::fs::read_to_string(f).ok()).filter(|t| t.contains("\n[TELEMETRY]") || t.starts_with("[TELEMETRY]"));
+        let from_pkg = own.is_some();
+        let tpl_owned = own.unwrap_or_else(|| include_str!("../config.ini").to_string());
+        let tpl = tpl_owned.as_str();
         if let Some(i) = tpl.find("[TELEMETRY]") {
             let end = tpl[i + 1..].find("\n[").map(|j| i + 1 + j + 1).unwrap_or(tpl.len());
             if !new_text.ends_with('\n') { new_text.push('\n'); }
             new_text.push('\n');
             new_text.push_str(tpl[i..end].trim_end());
             new_text.push('\n');
-            changes.push("[TELEMETRY] section added (Open Hardware Monitor found automatically; charger plugged into the Always-On Socket; nothing is archived or deleted by default)".into());
+            changes.push(if from_pkg { "[TELEMETRY] section added from the package's config.ini (your laptop-telemetry choices)".into() } else { "[TELEMETRY] section added (Open Hardware Monitor found automatically; charger plugged into the Always-On Socket; nothing is archived or deleted by default)".into() });
         }
     }
     if changes.is_empty() {
