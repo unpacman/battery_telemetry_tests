@@ -143,7 +143,7 @@ Number = battery %. Hover for details (charge/discharge in mAh/h, plugs, "not ch
 **Manual switch:** a held plug is put into that state at once and *no automatic rule touches it* (smart charging, always-on) until you set it back to Automatic. Holds survive restarts and never expire. If the charger is held OFF and the battery gets critical you get an alert but the hold is respected. CLI: `battery_telemetry.exe plug-hold 1 off|on|auto`.
 
 ## 3. Dashboard (menu 2, or taskbar → Open dashboard)
-A single HTML page written to your export folder; it needs **no server** and works offline. **Appearance** — Settings → Dashboard: theme (auto / dark / light) and accent style (off / subtle / full: thin cyan-magenta accent lines and angled tile corners; full adds a deep-blue dark palette, a faint grid and a soft glow on the main live numbers). Static styling only, no animation.
+A single HTML page written to your export folder; it needs **no server** and works offline. **Appearance & fonts** — Settings → Appearance & fonts: a separate font for text, headings, numbers, monospace, charts and the taskbar icon (each picker shows the original default, suggestions, tech-style fonts installed on this PC, all installed fonts with search, or a custom name that is checked; every option is previewed in its own typeface; restore one or all), the theme (auto / dark / light) and accent style (off / subtle / full: thin cyan-magenta accent lines and angled tile corners; full adds a deep-blue dark palette, a faint grid and a soft glow on the main live numbers). Static styling only, no animation.
 
 Pages (side bar; keys **1–9**, **0**, **S**): **Live** · **Battery health** · **Battery history** · **Plugs** · **Laptop** · **Energy & cost** · **Cloud history** · **Explorer** (Compare, saved views) · **Alerts** · **Data & archives** · **Settings**. The side bar's battery and the browser tab show the live charge level. Hover over *anything* for an explanation; `?` opens the guide; **R** refresh, **T** theme, **W** wheel mode.
 
@@ -181,6 +181,7 @@ Precedence: **command-line flag > environment variable > `config.ini` > default.
 |---|---|---|---|---|
 | Config file | `--config` | `BT_CONFIG` | – | next to the exe |
 | Logs / live data | `--log-dir` | `BT_LOG_DIR` | `[DAEMON] log_directory` | `logs\` next to the exe |
+| Service log `daemon.log` (+ `daemon.log.1…` older), alerts `ALERT.txt` | – | – | inside the log folder | open them from taskbar → Tools → *Open daemon.log*, the dashboard's Tools ▾ menu, or the *Open* / *Show in folder* buttons on Data & archives |
 | Archives | `--archive-dir` | `BT_ARCHIVE_DIR` | `[ARCHIVAL] archive_directory` | `archives\` |
 | Exports, dashboard, reports | `--export-dir` | `BT_EXPORT_DIR` | `[PATHS] export_directory` | `%USERPROFILE%\BatteryTelemetry_Exports` |
 | Dashboard detail files of the open page | – | – | (inside the export folder) `view\` | replaced at every dashboard open; leftovers removed after a day |
