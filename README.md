@@ -1,4 +1,4 @@
-# Battery & Smart-Plug Telemetry — user guide (v2.6.0)
+# Battery & Smart-Plug Telemetry — user guide (v2.6.1)
 
 > **Updating from 2.x?** See section 0 below: double-click `Update.cmd` — backup, migration and automatic rollback included.
 
@@ -19,7 +19,7 @@ Windows 10 x64, nothing to install except the two programs in this folder. **No 
 What it does: logs battery + two Tuya plugs every 30 s · **smart charging** of plug 1 (charger ON at ≤ 15 %, OFF at ≥ 75 %, emergency ≤ 5 %, 60 s debounce) · **Always-On Socket** plug 2 (on by default; polled every 60 s, switched back ON in the same cycle if found OFF and re-checked 10 s later; reconnects with backoff when unreachable) · manual **hold ON / OFF** per plug · **battery health** (capacity history, degradation rate with confidence, projections with ranges, anomalies, optional checks) · live dashboard · quarterly 7-Zip archive of old months.
 
 ---
-## 0. Updating an existing installation (2.x → 2.6.0)
+## 0. Updating an existing installation (2.x → 2.6.1)
 
 About **5 minutes of your time**, one administrator prompt, no typing of commands.
 The monitoring service is stopped for roughly **10–30 seconds**; the plugs simply stay as they are during that time.
@@ -29,10 +29,10 @@ Everything is backed up first, and a failed update **puts the old version back b
 
 ### What you need
 
-* The release folder **`BatteryTelemetry_v2.6.0`** (from `BatteryTelemetry_v2.6.0.zip`, or your personal `BatteryTelemetry_v2.6.0_PERSONAL.zip`, which also carries your own settings).
+* The release folder **`BatteryTelemetry_v2.6.1`** (from `BatteryTelemetry_v2.6.1.zip`, or your personal `BatteryTelemetry_v2.6.1_PERSONAL.zip`, which also carries your own settings).
   Where to get it:
   * it was copied for you to `D:\Files\Test Bench\claude-sessions\my_claude_workshop\battery_telemetry_system\release\`, **or**
-  * GitHub → `unpacman/battery_telemetry_tests` → **Releases** → `v2.6.0` → `BatteryTelemetry_v2.6.0.zip` (public zip: placeholders instead of your plug keys).
+  * GitHub → `unpacman/battery_telemetry_tests` → **Releases** → `v2.6.1` → `BatteryTelemetry_v2.6.1.zip` (public zip: placeholders instead of your plug keys).
 * Administrator rights (Windows asks once).
 * Nothing else: no Python, no compiler, no command line.
 
@@ -52,7 +52,7 @@ Everything is backed up first, and a failed update **puts the old version back b
 ### Step by step
 
 1. **Unzip.** Right-click the zip → *Extract All…* → choose a normal folder, for example
-   `D:\Files\Tools\BatteryTelemetry_v2.6.0`. Do **not** extract it into `C:\Program Files\BatteryTelemetry` itself.
+   `D:\Files\Tools\BatteryTelemetry_v2.6.1`. Do **not** extract it into `C:\Program Files\BatteryTelemetry` itself.
 
 2. **Start the update.** Open the extracted folder and double-click **`Update.cmd`** and press **U**. Click **Yes** in the Windows prompt.
    *(If Windows SmartScreen says "Windows protected your PC": More info → Run anyway. The files are unsigned; step 3 of the
@@ -68,7 +68,7 @@ Everything is backed up first, and a failed update **puts the old version back b
 
 4. **Wait about a minute.** The window shows steps 4/9 … 9/9: backup → stop → copy → migrate → register and start →
    health check → taskbar icon. It ends with a green line:
-   `Updated 2.5.0 -> 2.6.0.  Backup kept at: C:\ProgramData\BatteryTelemetry\backups\…`
+   `Updated 2.6.0 -> 2.6.1.  Backup kept at: C:\ProgramData\BatteryTelemetry\backups\…`
    Press a key to close the window.
 
    If it ends in red with **"UPDATE FAILED … Rolling back automatically"**, the old version has been put back and started
@@ -80,7 +80,7 @@ Everything is backed up first, and a failed update **puts the old version back b
    *Step 8/9 may show the plugs as `online=False`: the health check runs seconds after the start, before the plugs have
    answered. They appear within a minute.*
 2. **Dashboard** (tray → *Open dashboard*): the row of five items on *Live* should all be green:
-   *Service running · v2.6.0*, *Network ready*, *Charging / On battery …*, ***Always-On Socket protected***, *Data recording OK*.
+   *Service running · v2.6.1*, *Network ready*, *Charging / On battery …*, ***Always-On Socket protected***, *Data recording OK*.
    Hover any item for an explanation.
 3. **Always-On Socket test** (optional, 1 minute): switch the Always-On Socket OFF with its own button or in the Smart Life app.
    Within its poll interval (60 s with your settings) the dashboard item turns amber *"Restoring the Always-On Socket"*
@@ -190,6 +190,8 @@ Precedence: **command-line flag > environment variable > `config.ini` > default.
 `battery_telemetry.exe paths` (menu **8 › 4**, Data › Folders) prints the effective folders; scripts can use `paths --get log|archive|export`. Log-directory changes need a service restart (menu **6 › 2**).
 
 ## 5. Everyday commands
+In **Command Prompt**: `"C:\Program Files\BatteryTelemetry\battery_telemetry.exe" <cmd>`; in **PowerShell / Terminal** put `&` in front: `& "C:\Program Files\BatteryTelemetry\battery_telemetry.exe" <cmd>` (and write `%USERPROFILE%` as `$env:USERPROFILE`). Commands that stop/start the service or import while it is stopped need a window opened *as administrator*. The dashboard's *Data & archives → Manual steps* shows every command ready to copy for either window.
+
 `battery_telemetry.exe <cmd>`: `status` · `start` / `stop` / `restart` · `plug <1|2> [on|off|status]` · `plug-hold` · `keepon pause <min>|resume` · `config list|get|set|edit` · `doctor` · `report` · `export csv|json [file] [--from YYYY-MM] [--to YYYY-MM]` · `archive --all` · `import` / `import-cloud` · `cloud` · `health [report|json|import [file]|test <name>]` · `telemetry [status|probe|import|archive|cancel]` · `dashboard [--tab <page>] [--out file]` · `view` (used by the dashboard) · `config migrate [--dry-run] [--sections-from file]` · `maintenance on|off` · `update <exe|dir>` / `--rollback` · `explain BT-Xnnn` · `help`.
 **Menu map** (type the number, then the sub-menu number): **1** Set up (1 wizard · 2 health check · 3 install service) · **2** Dashboard · **3** Status (offers the health check) · **4** Manual control (1 hold a plug ON/OFF/auto · 2 pause always-on) · **5** Configuration (1 edit config.ini · 2 set one value) · **6** Service (1 start/stop · 2 restart · 3 maintenance · 4 taskbar icon · 5 uninstall) · **7** Update (1 update · 2 roll back) · **8** Data (1 daily report · 2 archive now · 3 verify/repair · 4 folders · 5 battery-health report · 6 import the Windows battery report · 7 laptop telemetry status · 8 import Open Hardware Monitor history · 9 archive closed OHM months · P probe native sources) · **9** Cloud tools (1 get a plug key · 2 import history) · **10** Advanced (1 clean start · 2 merge another log folder). Items marked [admin] need *Run as administrator*; the tray menu and the dashboard's Tools ▾ open the menu elevated for you.
 

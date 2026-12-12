@@ -1,10 +1,18 @@
 # Changelog
 
-## 2.6.1 — unreleased
+## 2.6.1 — 2026-12-12
 
-- Fix: the control menu's cloud import (Cloud tools › Import) stopped the service but the plug-history import still
-  refused with "the monitoring service is running", because status.json stays fresh for up to 3 minutes after a stop.
-  A stopped Windows service now counts as stopped (also for repair and merge).
+Fixes for what came up on the first day with 2.6.0, and the same kind of problem looked for everywhere else.
+
+- Cloud import from the control menu (Cloud tools › Import): the menu stopped the service, but the plug-history import
+  still refused ("the monitoring service is running") because status.json stays fresh for up to 3 minutes after a
+  stop. A service that Windows reports as stopped now counts as stopped for `import`, `maint repair` and `maint merge`;
+  the menu also passes `--force` once it has confirmed the stop itself.
+- Commands for PowerShell: the dashboard's Manual steps now have a *Command Prompt | PowerShell / Terminal* switch
+  (PowerShell needs `&` in front of a quoted program path and `$env:USERPROFILE`); the choice is remembered. README and
+  `explain` say how to run the commands in either window.
+- Updater: program output is read as UTF-8 (no more "Γëñ" / "ΓÇó" for ≤ / •); the health check waits up to 45 s for
+  the plugs and reports "not answered yet (normal in the first minute)" instead of a bare `online=False`.
 
 ## 2.6.0 — 2026-12-12
 

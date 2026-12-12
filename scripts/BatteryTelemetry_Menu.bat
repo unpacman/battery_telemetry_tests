@@ -520,7 +520,11 @@ if "%WASRUN%"=="1" (
     pause & goto BACK
   )
 )
-for %%P in (1 2) do if exist "%XD%\bt_history_plug%%P.json" "%BT%" import "%XD%\bt_history_plug%%P.json" --config "%CFG%"
+rem the service was stopped above and confirmed STOPPED by Windows: the import may go ahead even though status.json
+rem still looks fresh for a few minutes
+set "IMPF="
+if "%WASRUN%"=="1" set "IMPF=--force"
+for %%P in (1 2) do if exist "%XD%\bt_history_plug%%P.json" "%BT%" import "%XD%\bt_history_plug%%P.json" --config "%CFG%" %IMPF%
 if exist "%XD%\bt_cloudstats.json" "%BT%" import-cloud "%XD%\bt_cloudstats.json" --config "%CFG%"
 if "%WASRUN%"=="1" (
   echo Starting the monitoring service again...

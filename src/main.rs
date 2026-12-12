@@ -1165,6 +1165,9 @@ fn cmd_update(args: &[String], pos: &[&String]) -> i32 {
     match r { Ok(l) => { for x in l { println!("{x}"); } 0 } Err(e) => { eprintln!("UPDATE FAILED: {e}"); 1 } }
 }
 
+/// How to run the commands the texts mention (v2.6.1: PowerShell needs `&` / `.\`, Command Prompt does not).
+const RUN_HINT: &str = "(Commands: in Command Prompt run them in the program folder, e.g. cd /d \"C:\\Program Files\\BatteryTelemetry\" then battery_telemetry.exe ...; in PowerShell use .\\battery_telemetry.exe ... there, or & \"C:\\Program Files\\BatteryTelemetry\\battery_telemetry.exe\" .... Stopping/starting the service needs an administrator window.)";
+
 fn cmd_explain(_args: &[String], pos: &[&String]) -> i32 {
     if _args.iter().any(|a| a == "--markdown") {
         print!("{}", errcodes::markdown());
@@ -1172,10 +1175,10 @@ fn cmd_explain(_args: &[String], pos: &[&String]) -> i32 {
     }
     match pos.first() {
         Some(c) => match errcodes::find(c) {
-            Some(x) => { print!("{}", errcodes::render(x)); 0 }
+            Some(x) => { print!("{}", errcodes::render(x)); println!("{}", RUN_HINT); 0 }
             None => { eprintln!("unknown code '{c}'. Run `explain` with no argument for the full list."); 1 }
         },
-        None => { for c in errcodes::TABLE { println!("{}", errcodes::render(c)); } 0 }
+        None => { for c in errcodes::TABLE { println!("{}", errcodes::render(c)); } println!("{}", RUN_HINT); 0 }
     }
 }
 

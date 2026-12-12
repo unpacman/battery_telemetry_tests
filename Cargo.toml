@@ -1,6 +1,6 @@
 [package]
 name = "battery_telemetry"
-version = "2.6.0"
+version = "2.6.1"
 edition = "2021"
 description = "Windows 10 battery + Tuya smart-plug telemetry daemon, smart charger and tray indicator (single native exe, no Python)"
 publish = false

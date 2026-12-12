@@ -77,6 +77,9 @@ function Get-InstalledDir {
   return $null
 }
 
+# The programs print UTF-8; read their output as UTF-8 (otherwise ≤ ≥ • arrive as "Γëñ" "ΓÇó").
+try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
+
 function Invoke-Exe([string]$exe, [string[]]$a) {
   # Windows PowerShell 5.1 turns a native program's stderr into terminating errors under 'Stop': run them under 'Continue'.
   $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
@@ -302,8 +305,14 @@ try {
     if ($TestFailHealth) { Say '   TEST: forcing a failed health check' 'Yellow'; $ok = $false }
     if (-not $ok) { Fail "the new version did not report healthy within 90 s" }
     $st = Read-Status $logDir
+    # plugs answer a few seconds after the start (network wait, first poll): give them up to 45 s before reporting
+    $end = (Get-Date).AddSeconds(45)
+    while ((Get-Date) -lt $end -and @($st.plugs | Where-Object { -not $_.online }).Count -gt 0) { Start-Sleep -Seconds 3; $n = Read-Status $logDir; if ($n) { $st = $n } }
     Say "   service running $($st.version); battery valid=$($st.battery.valid)"
-    foreach ($p in $st.plugs) { Say ("   plug {0} '{1}': online={2} relay={3} hold={4} always_on={5}" -f $p.index, $p.name, $p.online, $p.relay, $p.hold, $p.always_on) }
+    foreach ($p in $st.plugs) {
+      if ($p.online) { $rs = if ($p.relay) { 'ON' } else { 'OFF' }; Say ("   plug {0} '{1}': online, {2}, hold={3}" -f $p.index, $p.name, $rs, $p.hold) }
+      else { Say ("   plug {0} '{1}': not answered yet (normal in the first minute after a start; the taskbar icon and dashboard show it as soon as it answers)" -f $p.index, $p.name) 'Yellow' }
+    }
   } catch {
     $why = $_.Exception.Message
     Say ''; Say "UPDATE FAILED: $why" 'Red'
