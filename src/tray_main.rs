@@ -229,6 +229,51 @@ charging_color = {:06X}\r\ndischarging_color = {:06X}\r\nlow_color = {:06X}\r\n"
         Some(t)
     }
 
+    /// v2.6 compact menu header: one line for the battery, one per plug (with V and A, which the 127-character
+    /// tooltip cannot hold), one for the laptop draw.  Lines stay short; nothing is repeated.
+    pub fn menu_lines(st: Option<&Status>, now: u64, pct: u8, ac: bool, charging: bool, minutes: Option<u32>) -> Vec<String> {
+        let mut out = vec![];
+        let ok = st.map(|s| !super::status::is_stale(s, now)).unwrap_or(false);
+        let detail = st.filter(|_| ok).map(|s| s.detail).unwrap_or_default();
+        let mut b = if pct > 100 { "Battery unknown".to_string() } else { format!("{pct} %") };
+        if pct <= 100 {
+            b.push_str(if charging { " · charging" } else if ac { " · plugged in" } else { " · on battery" });
+            let eta = if !ac { minutes.or_else(|| detail.eta_minutes(false)) } else if charging { detail.eta_minutes(true) } else { None };
+            if let Some(m) = eta { b.push_str(&format!(" · {} {}", mins_text(m), if charging { "to full" } else { "left" })); }
+            if let Some(mw) = detail.rate_mw.filter(|m| *m != 0) { b.push_str(&format!(" · {}{:.1} W", if mw > 0 { "+" } else { "−" }, mw.unsigned_abs() as f64 / 1000.0)); }
+        }
+        out.push(b);
+        let Some(s) = st.filter(|_| ok) else { out.push("Monitoring service not running".into()); return out };
+        let flow = &s.flow;
+        for p in &s.plugs {
+            let name: String = if p.name.chars().count() > 18 { format!("{}…", p.name.chars().take(17).collect::<String>()) } else { p.name.clone() };
+            let mut l = format!("{name}: ");
+            if !p.checked && !p.online { l.push_str("checking…"); }
+            else if !p.online { l.push_str("unreachable"); }
+            else {
+                l.push_str(match p.relay { Some(true) => "ON", Some(false) => "OFF", None => "?" });
+                if let Some(w) = p.power_w { l.push_str(&format!(" · {w:.1} W")); }
+                if let Some(v) = p.voltage_v { l.push_str(&format!(" · {v:.0} V")); }
+                if let Some(ma) = p.current_ma { l.push_str(&format!(" · {:.2} A", ma as f64 / 1000.0)); }
+            }
+            if p.hold.is_some() { l.push_str(" · held"); }
+            if p.keep_on && matches!(p.always_on.as_str(), "restoring" | "unreachable") { l.push_str(if p.always_on == "restoring" { " · ⚠ restoring" } else { " · ⚠ retrying" }); }
+            if p.keep_on { if let Some(o) = flow["others"]["w"].as_f64() { if flow["topology"] == "chain" { l.push_str(&format!(" (other devices ≈ {o:.0} W)")); } } }
+            out.push(l);
+        }
+        if let Some(w) = flow["laptop"]["w"].as_f64() {
+            let mut l = format!("Laptop {}{w:.0} W", if flow["laptop"]["kind"] == "estimated" { "≈ " } else { "" });
+            let pt = &flow["parts"];
+            let mut parts = vec![];
+            if let Some(x) = pt["cpu_w"].as_f64() { parts.push(format!("CPU {x:.0} W")); }
+            if let Some(x) = pt["gpu_w"].as_f64() { parts.push(format!("GPU {x:.0} W")); }
+            if !parts.is_empty() { l.push_str(&format!(" · {}", parts.join(" · "))); }
+            out.push(l);
+        }
+        if s.keep_on_paused_until > now { out.push(format!("Always-On paused for {} more min", (s.keep_on_paused_until - now + 59) / 60)); }
+        out
+    }
+
     const TIP_UNITS: usize = 125; // NOTIFYICONDATAW.szTip holds 127 UTF-16 units
     fn units(s: &str) -> usize { s.encode_utf16().count() }
 
@@ -366,6 +411,24 @@ charging_color = {:06X}\r\ndischarging_color = {:06X}\r\nlow_color = {:06X}\r\n"
             assert!(build_view(&c, 60, true, true, None, Some(&s), 1010).tooltip.encode_utf16().count() <= 125);
         }
         #[test]
+    fn menu_lines_show_volts_amps_others_and_laptop() {
+        let now = 1_800_000_000u64;
+        let mut s = Status { ts: now, battery_valid: true, pct: 60, ac: true, charging: true, ..Default::default() };
+        s.detail.rate_mw = Some(23_100);
+        s.plugs = vec![PlugStatus { index: 1, name: "Laptop Charger".into(), online: true, checked: true, relay: Some(true), power_w: Some(85.3), voltage_v: Some(254.0), current_ma: Some(387), ..Default::default() },
+                       PlugStatus { index: 2, name: "Always-On Socket".into(), online: true, checked: true, relay: Some(true), power_w: Some(144.6), voltage_v: Some(251.0), current_ma: Some(675), keep_on: true, always_on: "on".into(), ..Default::default() }];
+        s.flow = serde_json::json!({"topology":"chain","others":{"w":59.3},"laptop":{"w":52.0,"kind":"estimated"},"parts":{"cpu_w":20.0,"gpu_w":8.0}});
+        let l = menu_lines(Some(&s), now, 60, true, true, None);
+        assert!(l[0].starts_with("60 % · charging") && l[0].contains("+23.1 W"), "{l:?}");
+        assert_eq!(l[1], "Laptop Charger: ON · 85.3 W · 254 V · 0.39 A");
+        assert!(l[2].contains("144.6 W · 251 V · 0.68 A") && l[2].contains("other devices ≈ 59 W"), "{l:?}");
+        assert_eq!(l[3], "Laptop ≈ 52 W · CPU 20 W · GPU 8 W");
+        assert!(l.iter().all(|x| x.chars().count() <= 80));
+        let none = menu_lines(None, now, 60, false, false, None);
+        assert_eq!(none[1], "Monitoring service not running");
+    }
+
+    #[test]
         fn tooltip_flags_always_on_socket_trouble() {
             let mut s = Status::default();
             s.ts = 1000;

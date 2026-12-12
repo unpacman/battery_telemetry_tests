@@ -53,6 +53,7 @@ const TIMER_BACKFILL: usize = 4;
 const BACKFILL_FIRST_MS: u32 = 120_000;
 const BACKFILL_EVERY_MS: u32 = 600_000;
 const ID_EXIT: usize = 99;
+const ID_HW_IMPORT: usize = 45;
 /// v2.5 battery-health menu: ID_HEALTH_BASE + index into settings::HEALTH_TESTS; ID_HEALTH_PAGE opens the Health page
 const ID_HEALTH_BASE: usize = 60;
 const ID_HEALTH_PAGE: usize = 69;
@@ -403,6 +404,32 @@ fn edit_config(exe_dir: &Path) {
     }
 }
 
+/// Dark or light context menus to match the dashboard ([VISUALIZER] theme = auto | dark | light).  Uses uxtheme's
+/// SetPreferredAppMode / FlushMenuThemes (ordinals 135 / 136, Windows 10 1903+); silently does nothing elsewhere.
+fn apply_menu_theme(exe_dir: &Path) {
+    let text = std::fs::read_to_string(exe_dir.join("config.ini")).unwrap_or_default();
+    let mut sec = String::new();
+    let mut theme = "auto".to_string();
+    for l in text.lines() {
+        let l = l.trim();
+        if l.starts_with('[') { sec = l.trim_matches(|c| c == '[' || c == ']').to_ascii_uppercase(); continue; }
+        if sec == "VISUALIZER" { if let Some((k, v)) = l.split_once('=') { if k.trim().eq_ignore_ascii_case("theme") { theme = v.trim().to_ascii_lowercase(); } } }
+    }
+    let mode: i32 = match theme.as_str() { "dark" => 2, "light" => 3, _ => 1 };
+    unsafe {
+        let lib = windows_sys::Win32::System::LibraryLoader::LoadLibraryW(w("uxtheme.dll").as_ptr());
+        if lib.is_null() { return; }
+        let set = windows_sys::Win32::System::LibraryLoader::GetProcAddress(lib, 135usize as *const u8);
+        let flush = windows_sys::Win32::System::LibraryLoader::GetProcAddress(lib, 136usize as *const u8);
+        if let (Some(set), Some(flush)) = (set, flush) {
+            let set: unsafe extern "system" fn(i32) -> i32 = std::mem::transmute(set);
+            let flush: unsafe extern "system" fn() = std::mem::transmute(flush);
+            set(mode);
+            flush();
+        }
+    }
+}
+
 fn save_cfg(app: &App) {
     let _ = std::fs::create_dir_all(appdata_dir());
     let _ = std::fs::write(&app.ini_path, app.cfg.to_text());
@@ -410,69 +437,77 @@ fn save_cfg(app: &App) {
 
 fn show_menu() {
     // snapshot state, then release the lock before the modal menu loop
-    let (cfg, head, exe_dir, data_dir, ini) = {
+    let (cfg, view, exe_dir, data_dir, ini) = {
         let g = APP.lock().unwrap_or_else(|e| e.into_inner());
         let Some(a) = g.as_ref() else { return };
-        (a.cfg.clone(), a.view.as_ref().map(|v| v.tooltip.clone()).unwrap_or_default(), a.exe_dir.clone(), a.data_dir.clone(), a.ini_path.clone())
+        (a.cfg.clone(), a.view.clone().unwrap_or_default(), a.exe_dir.clone(), a.data_dir.clone(), a.ini_path.clone())
     };
+    // v2.6: the menu follows the dashboard's theme setting ([VISUALIZER] theme in config.ini; auto = Windows)
+    apply_menu_theme(&exe_dir);
     unsafe {
         let m = CreatePopupMenu();
-        let pause = CreatePopupMenu();
         let add = |h: HMENU, flags: u32, id: usize, text: &str| { let t = w(text); AppendMenuW(h, flags, id, t.as_ptr()); };
-        for (i, line) in head.lines().enumerate() { add(m, MF_STRING | MF_GRAYED, 0, if i == 0 { line } else { line }); }
-        AppendMenuW(m, MF_SEPARATOR, 0, std::ptr::null());
-        add(m, MF_STRING, ID_DASH, "Open dashboard");
-        add(m, MF_STRING, ID_SETTINGS, "Open settings");
-        add(m, MF_STRING, ID_LOGS, "Open data folder");
-        add(m, MF_STRING, ID_LOGS_ZIP, "Create logs ZIP (in the logs folder)");
-        add(m, MF_STRING, ID_BACKFILL, "Fetch missing plug history now");
-        // v2.5 battery health: every check only observes; none loads or cycles the battery
-        let hm = CreatePopupMenu();
-        add(hm, MF_STRING, ID_HEALTH_PAGE, "Open battery health page");
-        AppendMenuW(hm, MF_SEPARATOR, 0, std::ptr::null());
-        add(hm, MF_STRING, ID_HEALTH_BASE, "Quick check (read the battery now)");
-        add(hm, MF_STRING, ID_HEALTH_BASE + 1, "Import Windows battery report (capacity history)");
-        add(hm, MF_STRING, ID_HEALTH_BASE + 2, "Start capacity check (during your next discharge)");
-        add(hm, MF_STRING, ID_HEALTH_BASE + 3, "Start resistance check (10 min on battery)");
-        add(hm, MF_STRING, ID_HEALTH_BASE + 4, "Cancel running checks");
-        let t = w("Battery health");
-        AppendMenuW(m, MF_POPUP, hm as usize, t.as_ptr());
-        AppendMenuW(m, MF_SEPARATOR, 0, std::ptr::null());
-        // MANUAL SWITCH per plug: a held plug is ignored by smart charging, keep-on and every other automatic rule.
+        let sep = |h: HMENU| { AppendMenuW(h, MF_SEPARATOR, 0, std::ptr::null()); };
+        let sub = |parent: HMENU, child: HMENU, text: &str| { let t = w(text); AppendMenuW(parent, MF_POPUP, child as usize, t.as_ptr()); };
+        let radio = |b: bool| if b { MF_STRING | MF_CHECKED } else { MF_STRING };
+        // live readings — clicking one opens the dashboard
         let live = status::read(&data_dir);
-        let plugs: Vec<(u8, String, Option<bool>, String)> = match &live {
-            Some(s) if !s.plugs.is_empty() => s.plugs.iter().map(|p| (p.index, p.name.clone(), p.hold, if p.keep_on { p.always_on.clone() } else { String::new() })).collect(),
-            _ => vec![(1, "Plug 1".into(), None, String::new()), (2, "Plug 2".into(), None, String::new())],
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        for line in super::logic::menu_lines(live.as_ref(), now, view.pct, view.ac, view.charging, view.minutes) { add(m, MF_STRING, ID_DASH, &line); }
+        sep(m);
+        add(m, MF_STRING | MF_DEFAULT, ID_DASH, "Open dashboard");
+        // one submenu per plug: the same three choices as the dashboard (shared control.json)
+        let plugs: Vec<(u8, String, Option<bool>, bool, String)> = match &live {
+            Some(s) if !s.plugs.is_empty() => s.plugs.iter().map(|p| (p.index, p.name.clone(), p.hold, p.keep_on, p.always_on.clone())).collect(),
+            _ => vec![(1, "Plug 1".into(), None, false, String::new()), (2, "Plug 2".into(), None, true, String::new())],
         };
-        for (idx, name, hold, ao) in plugs.iter().filter(|(i, _, _, _)| (1..=2).contains(i)) {
-            let sub = CreatePopupMenu();
+        for (idx, name, hold, keep_on, ao) in plugs.iter().filter(|p| (1..=2).contains(&p.0)) {
+            let sm = CreatePopupMenu();
             let base = ID_HOLD_BASE + (*idx as usize - 1) * 3;
-            let radio = |b: bool| if b { MF_STRING | MF_CHECKED } else { MF_STRING };
-            add(sub, radio(hold.is_none()), base, "Automatic (default)");
-            add(sub, radio(*hold == Some(true)), base + 1, "Hold ON — keep it on, ignore all automatic rules");
-            add(sub, radio(*hold == Some(false)), base + 2, "Hold OFF — keep it off, ignore all automatic rules");
-            let ao_txt = match ao.as_str() { "on" => " · Always-On: protected", "restoring" => " · Always-On: restoring", "unreachable" => " · Always-On: unreachable, retrying", "paused" => " · Always-On: paused", _ => "" };
-            let label = format!("{name} — {}{ao_txt}", match hold { Some(true) => "HELD ON", Some(false) => "HELD OFF", None => "automatic" });
-            let t = w(&label);
-            AppendMenuW(m, MF_POPUP, sub as usize, t.as_ptr());
+            add(sm, radio(hold.is_none()), base, "Automatic");
+            add(sm, radio(*hold == Some(true)), base + 1, "Hold ON");
+            add(sm, radio(*hold == Some(false)), base + 2, "Hold OFF");
+            if *keep_on {
+                sep(sm);
+                let pm = CreatePopupMenu();
+                add(pm, MF_STRING, ID_PAUSE30, "30 minutes");
+                add(pm, MF_STRING, ID_PAUSE60, "1 hour");
+                add(pm, MF_STRING, ID_PAUSE240, "4 hours");
+                add(pm, MF_STRING, ID_RESUME, "Resume now");
+                sub(sm, pm, "Pause protection");
+            }
+            let state = match hold { Some(true) => "held ON", Some(false) => "held OFF", None => "auto" };
+            let prot = if *keep_on { match ao.as_str() { "on" => " · protected", "restoring" | "unreachable" => " · ⚠", "paused" => " · paused", _ => "" } } else { "" };
+            sub(m, sm, &format!("{name} ({state}{prot})"));
         }
-        add(m, MF_STRING, ID_RESTART, "Restart monitoring service");
-        add(m, MF_STRING, ID_MENU_ADMIN, "Open control menu (administrator)…");
-        add(m, MF_STRING, ID_EDIT_CONFIG, "Edit config.ini");
-        AppendMenuW(m, MF_SEPARATOR, 0, std::ptr::null());
-        add(pause, MF_STRING, ID_PAUSE30, "30 minutes");
-        add(pause, MF_STRING, ID_PAUSE60, "1 hour");
-        add(pause, MF_STRING, ID_PAUSE240, "4 hours");
-        add(pause, MF_STRING, ID_RESUME, "Resume now");
-        let t = w("Pause always-on socket");
-        AppendMenuW(m, MF_POPUP, pause as usize, t.as_ptr());
-        AppendMenuW(m, MF_SEPARATOR, 0, std::ptr::null());
-        let chk = |b: bool| if b { MF_STRING | MF_CHECKED } else { MF_STRING };
-        add(m, chk(!cfg.notify_low.is_empty()), ID_N_LOW, "Low-battery notifications");
-        add(m, chk(cfg.notify_alerts), ID_N_ALERTS, "Service alerts");
-        add(m, chk(cfg.notify_power_change), ID_N_POWER, "Charger plug / unplug");
-        add(m, MF_STRING, ID_EDIT_INI, "Edit notification levels…");
-        AppendMenuW(m, MF_SEPARATOR, 0, std::ptr::null());
+        let hm = CreatePopupMenu();
+        add(hm, MF_STRING, ID_HEALTH_PAGE, "Open health page");
+        sep(hm);
+        add(hm, MF_STRING, ID_HEALTH_BASE, "Quick check");
+        add(hm, MF_STRING, ID_HEALTH_BASE + 1, "Import Windows battery report");
+        add(hm, MF_STRING, ID_HEALTH_BASE + 2, "Capacity check (next discharge)");
+        add(hm, MF_STRING, ID_HEALTH_BASE + 3, "Resistance check (10 min)");
+        add(hm, MF_STRING, ID_HEALTH_BASE + 4, "Cancel checks");
+        sub(m, hm, "Battery health");
+        let tm = CreatePopupMenu();
+        add(tm, MF_STRING, ID_SETTINGS, "Settings");
+        add(tm, MF_STRING, ID_LOGS, "Open data folder");
+        add(tm, MF_STRING, ID_EDIT_CONFIG, "Edit config.ini");
+        add(tm, MF_STRING, ID_MENU_ADMIN, "Control menu (administrator)…");
+        sep(tm);
+        add(tm, MF_STRING, ID_BACKFILL, "Fetch missing plug history");
+        add(tm, MF_STRING, ID_HW_IMPORT, "Import laptop telemetry history");
+        add(tm, MF_STRING, ID_LOGS_ZIP, "Create logs ZIP");
+        add(tm, MF_STRING, ID_RESTART, "Restart monitoring service");
+        sub(m, tm, "Tools");
+        let nm = CreatePopupMenu();
+        add(nm, radio(!cfg.notify_low.is_empty()), ID_N_LOW, "Low battery");
+        add(nm, radio(cfg.notify_alerts), ID_N_ALERTS, "Service alerts");
+        add(nm, radio(cfg.notify_power_change), ID_N_POWER, "Charger plugged / unplugged");
+        sep(nm);
+        add(nm, MF_STRING, ID_EDIT_INI, "Edit levels…");
+        sub(m, nm, "Notifications");
+        sep(m);
         add(m, MF_STRING, ID_EXIT, "Exit");
 
         let mut pt = POINT { x: 0, y: 0 };
@@ -490,6 +525,10 @@ fn show_menu() {
             ID_EDIT_CONFIG => edit_config(&exe_dir),
             ID_LOGS_ZIP => daemon_cmd(&exe_dir, &["logs-zip", "--reveal"]),
             ID_BACKFILL => backfill_now(&exe_dir),
+            ID_HW_IMPORT => {
+                let _ = std::fs::write(data_dir.join("control").join("hw_job.req"), "import");
+                balloon("Laptop telemetry", "History import requested. Progress shows on the dashboard (Data & archives).", false);
+            }
             ID_HEALTH_PAGE => daemon_cmd(&exe_dir, &["dashboard", "--tab", "health"]),
             c if (ID_HEALTH_BASE..ID_HEALTH_BASE + super::settings::HEALTH_TESTS.len()).contains(&c) => {
                 let name = super::settings::HEALTH_TESTS[c - ID_HEALTH_BASE];
