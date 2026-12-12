@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.6.1 — unreleased
+
+- Fix: the control menu's cloud import (Cloud tools › Import) stopped the service but the plug-history import still
+  refused with "the monitoring service is running", because status.json stays fresh for up to 3 minutes after a stop.
+  A stopped Windows service now counts as stopped (also for repair and merge).
+
 ## 2.6.0 — 2026-12-12
 
 **Power flow & laptop telemetry** (new)

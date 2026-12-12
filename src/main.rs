@@ -812,7 +812,7 @@ fn cmd_verify(args: &[String], repair: bool) -> i32 {
     let cfg = match load_cfg(args) { Ok(c) => c, Err(e) => fatal(&e) };
     if repair {
         if let Some(st) = status::read(&cfg.log_dir) {
-            if !status::is_stale(&st, timeutil::now_unix() as u64) { fatal("the monitoring service is running; stop it first so the repair cannot race with live writes"); }
+            if daemon_active(&st) { fatal("the monitoring service is running; stop it first so the repair cannot race with live writes"); }
         }
     }
     let r = maint::verify(&cfg.log_dir, repair);
@@ -830,13 +830,24 @@ fn cmd_merge_logs(args: &[String], pos: &[&String], dry: bool) -> i32 {
     let Some(src) = pos.first() else { fatal("usage: merge-logs <other log folder> [--dry-run]   (e.g. %ProgramData%\\BatteryTelemetry\\logs_fallback)") };
     if !dry {
         if let Some(st) = status::read(&cfg.log_dir) {
-            if !status::is_stale(&st, timeutil::now_unix() as u64) { fatal("the monitoring service is running; stop it first so the merge cannot race with live writes"); }
+            if daemon_active(&st) { fatal("the monitoring service is running; stop it first so the merge cannot race with live writes"); }
         }
     }
     match maint::merge_logs(std::path::Path::new(src.as_str()), &cfg.log_dir, dry) {
         Ok(lines) => { for l in &lines { println!("  {l}"); } println!("{} file(s) examined. The source folder was not changed.", lines.len()); 0 }
         Err(e) => fatal(&e),
     }
+}
+
+/// Is the monitoring service still writing?  A fresh status.json alone is not proof: right after a stop it stays fresh
+/// for up to 3 minutes.  On Windows a stopped service (and no foreground daemon) counts as not running.
+fn daemon_active(st: &status::Status) -> bool {
+    #[cfg(windows)]
+    {
+        let s = service::state();
+        if !win::is_running() && matches!(s, service::State::Stopped | service::State::NotInstalled) { return false; }
+    }
+    !status::is_stale(st, timeutil::now_unix() as u64)
 }
 
 fn cmd_import(args: &[String], pos: &[&String], dry: bool, force: bool) -> i32 {
@@ -846,7 +857,7 @@ fn cmd_import(args: &[String], pos: &[&String], dry: bool, force: bool) -> i32 {
     if meta.len() > history::MAX_IMPORT_BYTES { fatal("import file too large") }
     if !dry && !force {
         if let Some(st) = status::read(&cfg.log_dir) {
-            if !status::is_stale(&st, timeutil::now_unix() as u64) {
+            if daemon_active(&st) {
                 fatal("the monitoring service is running; stop it first (`stop`, or menu 6 > 1 Service > Start or stop) so the import cannot race with live writes — or use --force");
             }
         }
