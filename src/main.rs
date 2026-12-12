@@ -399,14 +399,17 @@ fn cmd_telemetry(args: &[String], pos: &[&String]) -> i32 {
     };
     match pos.first().map(|s| s.as_str()).unwrap_or("status") {
         "status" => {
-            let all = hw::read_range(&cfg.log_dir, 0, u32::MAX);
-            println!("Open Hardware Monitor folder: {}", cfg.telemetry.ohm_dir.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "(not set)".into()));
-            println!("Stored laptop telemetry: {} minutes", all.len());
-            if let (Some(a), Some(b)) = (all.first(), all.last()) {
-                println!("  from {} to {}", timeutil::local_civil(a.ts).stamp(), timeutil::local_civil(b.ts).stamp());
-                println!("  imported from history: {} · live: {}", all.iter().filter(|r| r.flags & hw::F_IMPORTED != 0).count(), all.iter().filter(|r| r.flags & hw::F_IMPORTED == 0).count());
+            let info: serde_json::Value = serde_json::from_str(&hw::info_json(&cfg)).unwrap_or_default();
+            let od = hw::ohm_dir(&cfg);
+            println!("Open Hardware Monitor folder: {}", od.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| if cfg.telemetry.ohm_auto { "auto (Open Hardware Monitor is not running)".into() } else { "(not set)".into() }));
+            let minutes = info["minutes"].as_u64().unwrap_or(0);
+            println!("Stored laptop telemetry: {minutes} minutes");
+            if let (Some(a), Some(b)) = (info["first"].as_u64(), info["last"].as_u64()) {
+                println!("  from {} to {}", timeutil::local_civil(a as u32).stamp(), timeutil::local_civil(b as u32).stamp());
+                let imp = info["minutes_imported"].as_u64().unwrap_or(0);
+                println!("  imported from history: {imp} · live: {}", minutes - imp.min(minutes));
             }
-            if let Some(d) = &cfg.telemetry.ohm_dir {
+            if let Some(d) = &od {
                 let c = timeutil::local_civil(timeutil::now_unix());
                 let (s, errs) = hw::sources(d, (c.year, c.month as u32, c.day as u32));
                 println!("Open Hardware Monitor days available: {} ({} in zip archives){}", s.len(), s.iter().filter(|x| matches!(x, hw::Source::Zip(..))).count(),

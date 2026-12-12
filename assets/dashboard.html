@@ -327,9 +327,49 @@ details.evs{margin-top:10px}details.evs summary{cursor:pointer;font:600 12px var
 .steps>li{counter-increment:s;position:relative;padding:10px 0 12px 38px;border-bottom:1px dashed var(--line)}
 .steps>li:before{content:counter(s);position:absolute;left:0;top:10px;width:24px;height:24px;border-radius:50%;background:var(--card2);border:1px solid var(--line);font:600 12px/24px var(--fig);text-align:center}
 .steps code,.cmd2{font:12px var(--mono);background:var(--card2);border:1px solid var(--line);border-radius:3px;padding:1px 5px}
-pre.cmd2{display:block;padding:8px 10px;white-space:pre-wrap;word-break:break-all;margin:6px 0}
+pre.cmd2{display:block;padding:8px 10px;white-space:pre-wrap;word-break:break-all;margin:0;flex:1;min-width:0}
+.mathtbl td.calc{font:12px var(--mono);color:var(--mut)}.math summary{font-weight:600}
+.cmdbox{display:flex;gap:6px;align-items:flex-start;margin:6px 0}.cmdbox .cpy{flex:none}
+kbd{font:11px var(--mono);border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 4px;background:var(--card2)}
 .statgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
 .prog{height:8px;border:1px solid var(--line);border-radius:2px;background:var(--card2);position:relative;margin:6px 0}.prog i{position:absolute;left:0;top:0;bottom:0;background:var(--acc)}
+
+/* ═════ v2.6 layout system: one grid, one tile, equal heights; nothing overflows ═════ */
+:root{--tile-min:180px;--gap:14px}
+.grid.g4,.g5,.statgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(var(--tile-min),100%),1fr));gap:10px}
+.grid.g4[style*="--c"],.g5[style*="--c"],.statgrid[style*="--c"]{grid-template-columns:repeat(var(--c),minmax(0,1fr))}
+section.page h2.t{margin-top:26px}
+.tile{display:flex;flex-direction:column;justify-content:space-between;gap:4px;min-height:78px;min-width:0}
+.tile span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.tile{container-type:inline-size}
+.tile b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:clamp(13px,12.5cqi,23px);line-height:1.15}
+.g3m .tile b{font-size:clamp(13px,16cqi,22px)}
+.statgrid .tile b{font-size:clamp(13px,.6vw + 8px,15.5px)!important;font-weight:550}
+.cols2,.cols3,.plugcols{align-items:stretch}
+.cols2>.card,.cols3>.card{display:flex;flex-direction:column;min-width:0}
+.plugcol{display:flex;flex-direction:column;min-width:0}.plugcol>.card{flex:1}
+.card{min-width:0}.card table{width:100%}
+.scroll{overflow:auto;max-width:100%}
+.hp-tbl{width:100%;border-collapse:collapse}
+section.page .wrap>*+h2.t{margin-top:28px}
+/* ═════ v2.6 optional “tech” accents (Settings → Dashboard → Accent style): off · subtle · full.
+   Static CSS only (no animation, no blur on large areas) so it costs nothing while the page runs. ═════ */
+:root[data-fx=subtle],:root[data-fx=full]{--neo1:#0ea5b7;--neo2:#c026d3}
+:root[data-theme=dark][data-fx=subtle],:root[data-theme=dark][data-fx=full]{--neo1:#22d3ee;--neo2:#e879f9}
+:root[data-fx=subtle] .card,:root[data-fx=full] .card{position:relative;border-top-color:transparent;background-image:linear-gradient(90deg,var(--neo1),transparent 38%,transparent 70%,var(--neo2));background-size:100% 1px;background-repeat:no-repeat;background-position:top}
+:root[data-fx=subtle] .tile,:root[data-fx=full] .tile{clip-path:polygon(0 0,calc(100% - 9px) 0,100% 9px,100% 100%,0 100%)}
+:root[data-fx=subtle] .eyebrow,:root[data-fx=subtle] h2.t,:root[data-fx=full] .eyebrow,:root[data-fx=full] h2.t{color:var(--neo1)}
+:root[data-fx=subtle] h2.t::after,:root[data-fx=full] h2.t::after{background:linear-gradient(90deg,var(--neo1),transparent)}
+:root[data-fx=subtle] .tab.on,:root[data-fx=full] .tab.on{box-shadow:inset 3px 0 0 var(--neo1)}
+:root[data-fx=subtle] :focus-visible,:root[data-fx=full] :focus-visible{outline:2px solid var(--neo1);outline-offset:2px}
+:root[data-fx=subtle] .tile b,:root[data-fx=subtle] .big2,:root[data-fx=full] .tile b,:root[data-fx=full] .big2{font-variant-numeric:tabular-nums slashed-zero}
+:root[data-theme=dark][data-fx=full]{--bg:#0a0e14;--side:#0d121a;--card:#101722;--card2:#141d2a;--line:#1f2b3a;--fg:#e2ecf5;--mut:#8ba0b6;--acc:#22d3ee;--acc2:#0f2f3a}
+:root[data-fx=full] section.page{background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);background-size:48px 48px;background-attachment:local;background-color:var(--bg);background-blend-mode:normal}
+:root[data-theme=dark][data-fx=full] section.page{background-image:linear-gradient(rgba(34,211,238,.035) 1px,transparent 1px),linear-gradient(90deg,rgba(34,211,238,.035) 1px,transparent 1px)}
+:root[data-theme=light][data-fx=full] section.page{background-image:linear-gradient(rgba(14,165,183,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(14,165,183,.05) 1px,transparent 1px)}
+:root[data-theme=dark][data-fx=full] #o-pct,:root[data-theme=dark][data-fx=full] .big2{text-shadow:0 0 14px rgba(34,211,238,.35)}
+:root[data-fx=full] .btn.pri,:root[data-fx=full] .chips .chip.on,:root[data-fx=full] .seg button.on{background:var(--neo1);border-color:var(--neo1);color:#031015}
+:root[data-fx=full] .fw.live{filter:drop-shadow(0 0 3px var(--neo1))}
 </style></head><body>
 <nav id="nav" aria-label="Sections"></nav>
 <main>
@@ -717,6 +757,11 @@ function wantView(key,w){if(!VIEW||!w)return;const span=w[1]-w[0];if(!(span>0)||
  for(const k of kinds){const list=vMonths(k,w[0]-padS,w[1]+padS);if(!list.length)continue;vTouch(k,list);
   if(list.every(m=>VC[k][m]||VFAIL[k+m]))continue;if(VPEND[k]){VPEND[k].again=[key,w];continue}
   const job={};VPEND[k]=job;vLoad(k,list).then(ch=>{VPEND[k]=null;if(ch){if(k==="hist")composeHist();else composeHw();if(REFRESH[tab])REFRESH[tab]()}if(job.again)wantView(job.again[0],job.again[1])})}}
+/* v2.6: tile rows are balanced — the same number of tiles in every row (4 tiles: 4×1 or 2×2, never 3+1). */
+function balanceTiles(){$$(".grid.g4,.g5,.statgrid").forEach(g=>{const n=[...g.children].filter(c=>c.style.display!=="none"&&getComputedStyle(c).display!=="none").length,w=g.clientWidth;if(!n||!w)return;const min=g.classList.contains("statgrid")?200:g.closest(".g3m")?100:150;
+ const maxc=Math.max(1,Math.min(n,Math.floor((w+10)/(min+10)))),rows=Math.ceil(n/maxc),c=Math.ceil(n/rows);if(g.style.getPropertyValue("--c")!==String(c))g.style.setProperty("--c",c)})}
+{let q=0;const kick=()=>{if(q)return;q=requestAnimationFrame(()=>{q=0;balanceTiles()})};new MutationObserver(kick).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:["style","hidden"]});addEventListener("resize",kick)}
+function selectPre(b){const pre=b.parentNode.querySelector("pre");const r=document.createRange();r.selectNodeContents(pre);const sl=getSelection();sl.removeAllRanges();sl.addRange(r);toast("Press Ctrl+C to copy the selected command.","",4000)}
 function rangeBar(host,key,def,cb,tipTxt){
  const st=store.get("rg_"+key)||def;const box=document.createElement("div");box.className="chips";
  box.innerHTML=RANGES.map(r=>'<button class="chip'+(st===r[0]?" on":"")+'" data-r="'+r[0]+'"'+tipA("Show only the last "+(r[0]==="all"?"— no limit: everything ever recorded":r[0])+". "+(tipTxt||""))+">"+(r[0]==="all"?"All":r[0])+"</button>").join("")+
@@ -765,7 +810,8 @@ $("#nav").addEventListener("click",e=>{const b=e.target.closest(".tab");if(b)set
 
 /* ───────── theme ───────── */
 const THEMES=["auto","dark","light"];let themeI=THEMES.indexOf(store.get("theme")||BOOT.config["VISUALIZER.theme"]||"auto");if(themeI<0)themeI=0;
-function applyTheme(){const t=THEMES[themeI];const dark=t==="dark"||(t==="auto"&&matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.dataset.theme=dark?"dark":"light";$("#themebtn").textContent="Theme: "+t;redrawAll()}
+function applyTheme(){const t=THEMES[themeI];const dark=t==="dark"||(t==="auto"&&matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.dataset.theme=dark?"dark":"light";
+ const fx=String(SRC()["VISUALIZER.accent"]||"subtle");document.documentElement.dataset.fx=["off","subtle","full"].includes(fx)?fx:"subtle";$("#themebtn").textContent="Theme: "+t;redrawAll()}
 $("#themebtn").onclick=()=>{themeI=(themeI+1)%3;store.set("theme",THEMES[themeI]);applyTheme();
  /* v2.6: the same theme is used by the taskbar menu — store it in config.ini once the clicking stops */
  clearTimeout(applyTheme._t);applyTheme._t=setTimeout(()=>{if(live&&live.nonce&&(live.settings||{})["VISUALIZER.theme"]!==THEMES[themeI])sendSettings([["VISUALIZER.theme",THEMES[themeI]]],"Theme (dashboard and taskbar menu)")},2500)};
@@ -819,7 +865,7 @@ function healthFeedback(){if(!hpend)return;const T=(HR&&HR.tests)||[],hit=T.find
  if(hit){const p=hpend;hpend=null;const where=p.name==="import"?" Shown in Battery health → Capacity over time and Diagnostics.":p.name==="snapshot"?" Shown in Battery health → Diagnostics.":"";
   toast((hit.ok?"✔ ":"⚠ ")+hit.summary+where,hit.ok?"ok":"bad",12000);if(built.health&&tab==="health")REFRESH.health();return}
  if(Date.now()/1e3-hpend.t>45&&!hpend.warned){hpend.warned=1;toast("No result yet for “"+hpend.name+"”. If Windows asked to open “Battery Telemetry”, choose Open and try again; otherwise check that the service is running (top-right pill). "+(hpend.name==="import"?"The import itself can take up to a minute.":""),"bad",12000)}}
-function onLive(){pillUpdate();cfgErr();histBar();if(tab==="overview"&&built.overview)REFRESH.overview();if(tab==="settings"&&built.settings)REFRESH.settings();if(tab==="alerts"&&built.alerts)REFRESH.alerts();if(built.battery&&tab==="battery")batteryNow();if(built.health&&tab==="health")renderDiag();if(built.data&&tab==="data")REFRESH.data();brandBattery();healthFeedback();checkApplyResult();requestAnimationFrame(revalidateTip)}
+function onLive(){pillUpdate();{const fx=String(SRC()["VISUALIZER.accent"]||"subtle");if(document.documentElement.dataset.fx!==fx)applyTheme()}cfgErr();histBar();if(tab==="overview"&&built.overview)REFRESH.overview();if(tab==="settings"&&built.settings)REFRESH.settings();if(tab==="alerts"&&built.alerts)REFRESH.alerts();if(built.battery&&tab==="battery")batteryNow();if(built.health&&tab==="health")renderDiag();if(built.data&&tab==="data")REFRESH.data();brandBattery();healthFeedback();checkApplyResult();requestAnimationFrame(revalidateTip)}
 /* NOTE: the Battery/Plugs/Energy/Cloud/Explorer tabs show recorded history, which does not change on a live tick; only the "Battery health (now)" card does. Rebuilding their charts every few seconds used to reset zoom, pins and hover. */
 function pillUpdate(){const p=$("#livepill"),t=$("#livetxt");p.className="pill";
  if(!liveOn()){p.classList.add("warn");t.textContent="Live updates off";return}
@@ -921,7 +967,7 @@ BUILD.overview=function(){
   '<div class="track" id="o-track"'+tipA("Charge level on a 0–100 % scale. The shaded band is the smart-charging window: the charger plug switches ON at the ON marker and OFF at the OFF marker; ! is the emergency level.")+'><div class="rail"></div><div class="win" id="o-win"></div><div class="fill" id="o-fill"></div><div class="mks" id="o-mks"></div></div>'+
   '<div class="lv-next" id="o-next"></div></div>'+
   '<div class="card lv-sess"><div class="lv-hd"><span class="eyebrow" id="o-sesst">This session</span>'+kindTag("est")+'</div><dl id="o-sess"></dl><div class="note" id="o-hstate"></div></div></div>'+
-  '<div class="card lv-flow"><div class="lv-hd"><span class="eyebrow">Power flow</span><span class="sp"></span><span class="fresh" id="o-ffresh"><i></i><span></span></span></div><div id="o-flow">'+flowHTML()+'</div><div class="note" id="o-fnote"></div></div>'+
+  '<div class="card lv-flow"><div class="lv-hd"><span class="eyebrow">Power flow</span><span class="sp"></span><span class="fresh" id="o-ffresh"><i></i><span></span></span></div><div id="o-flow">'+flowHTML()+'</div><div class="note" id="o-fnote"></div><details class="evs math" id="o-mathd"><summary'+tipA("Every figure in the power flow, worked out step by step with the readings of this moment, so you can check it with a calculator.")+'>Check the numbers yourself</summary><div id="o-math"></div></details></div>'+
   '</div>'+
   '<div class="card health" id="o-health" role="status" aria-live="polite"></div>'+
   '<div class="cols2"><div><h2 class="t">Smart plugs</h2><div class="grid g2p" id="o-plugs"></div></div><div><h2 class="t">Battery detail</h2><div class="grid g5" id="o-tiles"></div></div></div>'+
@@ -945,6 +991,7 @@ BUILD.overview=function(){
  [1,2].forEach(n=>{$("#hs"+n).addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;sendSettings([["CONTROL.plug"+n+"_hold",b.dataset.h]],"Plug "+n+" → "+b.textContent)});$("#pb"+n).onclick=e=>plugToggle(n,e.currentTarget)});
  const sw=(id,k)=>{const el=$(id);const go=e=>plugToggle(BUILD.overview.pi[k],e.currentTarget);el.onclick=go;el.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();go(e)}}};
  sw("#fn-sock-sw","socket");sw("#fn-chg-sw","charger");
+ $("#o-mathd").addEventListener("toggle",()=>{if($("#o-mathd").open)setHTML($("#o-math"),mathHTML(live&&live.flow,live&&live.battery))});
  const lap=$("#fn-lap"),tog=()=>{const x=$("#lapx"),on=x.style.display==="none";x.style.display=on?"":"none";store.set("lapx",on?"1":"0");lap.classList.toggle("open",on);renderLaptop()};
  lap.onclick=tog;lap.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();tog()}};
  if(store.get("lapx")==="1"){$("#lapx").style.display="";lap.classList.add("open")}
@@ -971,10 +1018,27 @@ function renderLaptop(){const box=$("#lapx");if(!box||box.style.display==="none"
  const tot=L.w,known=parts.map(p=>val(p[1])).filter(v=>v!=null);
  let bar="";if(tot&&tot>0){bar='<div class="sbar">'+parts.map(p=>{const v=val(p[1]);return v!=null&&v>0?'<i style="width:'+Math.min(100,v/tot*100)+'%;background:var('+p[2]+')"'+tipA(p[0]+": "+dec(v,1)+" W")+'></i>':""}).join("")+'</div>'}
  const rows=parts.map(p=>{const v=val(p[1]);return'<tr><td><i class="sq" style="background:var('+p[2]+')"></i>'+p[0]+'</td><td class="n">'+(v==null?'<span class="note">not available</span>':dec(v,1)+" W")+'</td><td class="n">'+(v!=null&&tot?dec(v/tot*100,0)+" %":"")+'</td><td>'+(v==null?"":kindTag(p[3]))+'</td></tr>'}).join("");
- const src=P.source?("Component readings from "+P.source+(P.age_s!=null?" ("+P.age_s+" s ago)":"")+"."):"No component readings: set the Open Hardware Monitor folder ([TELEMETRY] ohm_directory) or see Data & archives → sources.";
+ const SRC=P.src||{},sn=k=>SRC[k]==="native"?"native":SRC[k]==="ohm"?"Open Hardware Monitor":"";
+ const src=P.source?("Readings: "+[["CPU","cpu_w"],["GPU","gpu_w"],["loads","cpu_load"],["temperatures","cpu_temp"]].filter(x=>sn(x[1])).map(x=>x[0]+" from "+sn(x[1])).join(" · ")+(P.age_s!=null?" ("+P.age_s+" s ago)":"")+". Native readings come first; Open Hardware Monitor fills the gaps."):"No component readings yet: start Open Hardware Monitor, or see Data & archives → Manual steps.";
  setHTML(box,'<div class="lapgrid"><div><div class="lv-hd"><span class="eyebrow">Laptop total</span>'+kindTag(L.kind||"est")+'</div><b class="big2">'+W1(tot)+'</b><p class="note">'+esc(L.detail||"")+(L.kind==="estimated"?" · adapter efficiency "+Math.round((F.efficiency||.88)*100)+" % (Settings → Laptop telemetry)":"")+'</p>'+bar+
   '<p class="note">CPU '+(P.cpu_load==null?"–":dec(P.cpu_load,0)+" %")+' load · '+(P.cpu_temp==null?"–":dec(P.cpu_temp,0)+" °C")+' · GPU '+(P.gpu_load==null?"–":dec(P.gpu_load,0)+" %")+' load · '+(P.gpu_temp==null?"–":dec(P.gpu_temp,0)+" °C")+'</p></div>'+
   '<div><table class="hp-tbl"><tr><th>Part</th><th>Power</th><th>Share</th><th>Kind</th></tr>'+rows+'</table>'+(P.rest_negative?'<p class="note">⚠ The measured parts add up to more than the total: the total is an estimate (adapter efficiency) or the readings were taken a few seconds apart.</p>':'')+'<p class="note">'+esc(src)+' The display has no power sensor; it is part of “rest of system”. History: Laptop page.</p></div></div>')}
+/* v2.6 “Check the numbers yourself”: the live power flow worked out with the readings of this moment. */
+function mathHTML(F,b){if(!F)return'<p class="note">No power-flow data yet.</p>';
+ const S=F.socket||{},Cg=F.charger||{},O=F.others||{},L=F.laptop||{},P=F.parts||{},B=F.battery||{},nm=names(),f=(v,d)=>v==null?"–":dec(v,d==null?1:d);
+ const r=[];const row=(what,calc,res)=>r.push('<tr><td>'+what+'</td><td class="calc">'+calc+'</td><td class="n"><b>'+res+'</b></td></tr>');
+ const pf=(p)=>{if(p.w==null||p.v==null||!p.ma)return;const va=p.v*p.ma/1000;row(esc(p.name)+": volts × amps",f(p.v)+" V × "+f(p.ma/1000,3)+" A = "+f(va)+" VA",f(p.w)+" W reported");
+  if(va>1)row("&nbsp;&nbsp;power factor","watts ÷ volt-amperes = "+f(p.w)+" ÷ "+f(va),f(Math.min(1,p.w/va),2))};
+ pf({name:nm[BUILD.overview.pi.socket-1]||"Always-On Socket",...S});pf({name:nm[BUILD.overview.pi.charger-1]||"Laptop Charger",...Cg});
+ if(O.w!=null&&F.topology==="chain")row("Other devices on the socket","socket − charger = "+f(S.w)+" W − "+(Cg.on?f(Cg.w):"0 (charger OFF)")+" W",f(O.w)+" W");
+ if(L.w!=null){if(L.on_battery)row("Laptop draw (on battery)","the battery’s own discharge reading"+(b&&b.voltage_mv?" (≈ "+f(b.voltage_mv/1000,2)+" V × "+f(Math.abs(L.w)/(b.voltage_mv/1000),2)+" A)":""),f(L.w)+" W");
+  else row("Laptop draw (on AC)","charger "+f(Cg.w)+" W × adapter efficiency "+dec((F.efficiency||.88)*100,0)+" % − battery charging "+f(Math.max(0,B.w||0))+" W","≈ "+f(L.w)+" W")}
+ if(P.rest_w!=null)row("Rest of system (display, SSD, Wi-Fi…)","laptop "+f(L.w)+" − CPU "+f(P.cpu_w)+(P.dram_w!=null?" − memory "+f(P.dram_w):"")+(P.gpu_w!=null?" − GPU "+f(P.gpu_w):"")+" W",f(P.rest_w)+" W");
+ if(b&&b.valid&&b.cap_mwh!=null){const lw=L.w&&L.on_battery?L.w:null;row("Energy left in the battery","stored "+th(b.cap_mwh)+" mWh = "+f(b.cap_mwh/1000)+" Wh",f(b.cap_mwh/1000)+" Wh");
+  if(lw)row("Time left at this draw","energy ÷ power = "+f(b.cap_mwh/1000)+" Wh ÷ "+f(lw)+" W",dec(b.cap_mwh/1000/lw,2)+" h")}
+ const ex=Cg.w||S.w;if(ex)row("Energy and cost if this lasts 1 hour",f(ex)+" W × 1 h = "+f(ex/1000,3)+" kWh; × "+M.currency+M.tariff+"/kWh",M.currency+dec(ex/1000*M.tariff,2));
+ return'<table class="hp-tbl mathtbl"><tr><th>Figure</th><th>How it is worked out (with the readings of this moment)</th><th>Result</th></tr>'+r.join("")+'</table>'+
+  '<p class="note"><b>The rules behind every number on this page.</b> Power (W) is how fast energy is used right now; energy (Wh, kWh) is power × time; cost = kWh × your tariff. For mains devices, watts ≤ volts × amps: the ratio is the power factor (chargers and electronics typically 0.5–0.99), so W and V × A are expected to differ. The battery stores energy in Wh (= mWh ÷ 1000); its percentage = stored ÷ full-charge capacity; health = full-charge ÷ design capacity. Plug readings arrive a few seconds apart, so a difference of a few watts between two figures that should match is normal.</p>'}
 REFRESH.overview=function(){
  setHTML($("#o-health"),healthHTML());
  const b=live&&live.battery,ch=live&&live.charge||{},st=ringStats(),F=live&&live.flow;
@@ -1024,7 +1088,7 @@ REFRESH.overview=function(){
   if(Lp.on_battery&&b&&b.valid)notes.push("Laptop on battery: its draw is the battery's own discharge reading.");
   else if(Lp.kind==="estimated")notes.push("Laptop draw on AC = charger plug × "+Math.round((F.efficiency||.88)*100)+" % adapter efficiency − battery charging power (estimated).");
   if(O.inconsistent)notes.push("⚠ Socket reading below the charger's: the two plugs were read a few seconds apart.");
-  txt("o-fnote",notes.join(" "));renderLaptop()}
+  txt("o-fnote",notes.join(" "));renderLaptop();if($("#o-mathd").open)setHTML($("#o-math"),mathHTML(F,b))}
  else txt("o-fnote","Power-flow data appears once the v2.6 service is running.");
  if(st){txt("o-sesst",st.mode<0?"This discharge":st.mode>0?"This charge":"Since the last change");
   setHTML($("#o-sess"),'<dt>Since</dt><dd>'+fmt(st.start).slice(11,16)+' ('+ago(st.secs)+')</dd><dt>Change</dt><dd>'+(st.dp==null?"–":(st.dp>0?"+":"")+st.dp+" %")+'</dd>'+
@@ -1246,7 +1310,7 @@ REFRESH.plugs=function(){
   html+='<div class="plugcol"><h2 class="t">'+esc(nm[n-1])+(pl?' <button class="badge sw '+(pl.relay?"on":"off")+'" data-pn="'+n+'"'+tipA("Click to switch this plug (asks first).")+'>'+(pl.online?(pl.relay?"ON":"OFF"):"offline")+'</button>':'')+'</h2>'+
    tiles([["Switch events",String(sw.length),"How many times the relay changed state in this period (smart charging, manual hold, app, button)."],["Offline time",off?ago(off):"none","How long the plug did not answer (Wi-Fi/power) in this period. Shown as reddish bands in the chart."],["Energy (measured)",metered(n)?dec(EK[n],3)+" kWh":"–","Energy integrated from every power reading in this period (local data)."],["Cost",metered(n)?M.currency+dec(EK[n]*M.tariff,2):"–","Energy × tariff (set in Settings → Dashboard)."]])+
    '<div class="card" style="margin-top:12px"><h3>Power, voltage &amp; current</h3><div id="pc-'+n+'"></div>'+
-   '<details class="evs"'+(sw.length&&sw.length<=40?" open":"")+'><summary>Switch events ('+sw.length+')</summary><div class="scroll" style="max-height:260px">'+(sw.length?'<table><tr><th>Time</th><th>Changed to</th><th>Lasted</th></tr>'+sw.slice(-300).reverse().map((s,j,a)=>{const nx=j>0?a[j-1][0]:null;return'<tr><td>'+fmt(s[0])+'</td><td><span class="badge '+(s[1]?"on":"off")+'">'+(s[1]?"ON":"OFF")+'</span></td><td>'+(nx?ago(nx-s[0]):"until now")+'</td></tr>'}).join("")+'</table>':'<div class="empty">No switching in this period.</div>')+'</div></details></div></div>'});
+   '<details class="evs"><summary>Switch events ('+sw.length+')'+(sw.length?' · last: '+(sw[sw.length-1][1]?"ON":"OFF")+' '+fmt(sw[sw.length-1][0]).slice(0,16):'')+'</summary><div class="scroll" style="max-height:260px">'+(sw.length?'<table><tr><th>Time</th><th>Changed to</th><th>Lasted</th></tr>'+sw.slice(-300).reverse().map((s,j,a)=>{const nx=j>0?a[j-1][0]:null;return'<tr><td>'+fmt(s[0])+'</td><td><span class="badge '+(s[1]?"on":"off")+'">'+(s[1]?"ON":"OFF")+'</span></td><td>'+(nx?ago(nx-s[0]):"until now")+'</td></tr>'}).join("")+'</table>':'<div class="empty">No switching in this period.</div>')+'</div></details></div></div>'});
  box.innerHTML=html+'</div>';
  $$("#pl-body [data-pn]").forEach(b=>b.onclick=e=>plugToggle(+b.dataset.pn,e.currentTarget));
  [1,2].forEach(n=>{const h=$("#pc-"+n);if(!h)return;const x=C.ts.slice(lo,hi+1),bands=[];let s=-1;
@@ -1321,22 +1385,27 @@ BUILD.data=function(){
  $("#d-imp").onclick=()=>job("import");$("#d-arc").onclick=()=>job("archive");$("#d-can").onclick=()=>job("cancel");
  const gb=b=>b==null?"–":b>1e9?dec(b/1e9,2)+" GB":b>1e6?dec(b/1e6,1)+" MB":dec(b/1e3,0)+" KB";
  const H=BOOT.health||{},pk=(H.packs||[]);
- $("#d-stats").innerHTML=[["Battery & plug history",N?th(N)+" samples · "+fmt(C.ts[0]).slice(0,10)+" → "+fmt(C.ts[N-1]).slice(0,10):"none","Battery % and both plugs, every poll (monthly files logs\\battery_*.bin, plug*_*.bin; older quarters packed into archives\\telemetry_*.7z)."],
+ $("#d-stats").innerHTML=[["Battery & plug history",N?th(OVM?OVM.total:N)+" readings · "+fmt(C.ts[0]).slice(0,10)+" → "+fmt(C.ts[N-1]).slice(0,10)+((VIEW&&VIEW.hist||[]).length?" · "+VIEW.hist.length+" month(s)":""):"none","Battery % and both plugs, every poll (monthly files logs\\battery_*.bin, plug*_*.bin; older quarters packed into archives\\telemetry_*.7z)."],
   ["Battery capacity history",(H.series?H.series.length:0)+" days current pack"+(H.previous_series&&H.previous_series.length?" · "+H.previous_series.length+" days earlier packs":""),"Daily capacity readings (battery driver + imported Windows battery reports) in logs\\battery_health.jsonl."],
   ["Laptop components",I.minutes?th(I.minutes)+" stored minutes ("+th(I.minutes_imported)+" imported) · "+gb(I.store_bytes):"none yet","Per-minute averages and peaks in logs\\hw_YYYY_MM.bin."],
   ["Open Hardware Monitor raw",I.ohm_dir?(I.days_available+" days ("+I.days_in_zip+" in zip) · "+gb(I.raw_bytes)+" uncompressed"+(I.zip_bytes?" · zip "+gb(I.zip_bytes):"")):"folder not set","Raw one-second CSV logs written by Open Hardware Monitor."],
   ["Cloud history",CL.length+" device file(s)","Imported Smart Life / Tuya statistics (Cloud history page)."],
   ["Battery packs",pk.length?pk.map(x=>"#"+(x.pack+1)+" "+x.from+" → "+x.to).join(" · "):"–","Battery replacements are detected from the Windows battery report; each pack keeps its own history (Battery health page)."]].map(t=>'<div class="tile"'+tipA(t[2])+'><span>'+t[0]+'</span><b style="font-size:15px;white-space:normal">'+esc(t[1])+'</b></div>').join("");
- const ohm=I.ohm_dir||"D:\\Files\\Tools\\openhardwaremonitor-v0.9.6\\OpenHardwareMonitor",exe='"'+BOOT.exeDir+'\\battery_telemetry.exe"';
+ /* v2.6: every command is the real one for THIS installation (paths come from the service that generated the page) and
+    is written for Command Prompt; each has a Copy button. */
+ const cfgv=k=>String((BOOT.config||{})[k]??""),exe='"'+BOOT.exeDir+'\\battery_telemetry.exe"',ohm=I.ohm_dir||"",arcOn=cfgv("TELEMETRY.archive_ohm")==="true",del=!!I.archive_delete_originals;
+ const cmd=c=>'<div class="cmdbox"><pre class="cmd2">'+esc(c)+'</pre><button class="btn sm cpy" data-c="'+esc(c)+'"'+tipA("Copy this command")+'>Copy</button></div>';
  const step=(t,b)=>'<li><b>'+t+'</b><div class="note" style="margin-top:4px">'+b+'</div></li>';
+ const CP='Open <b>Command Prompt</b> (press <kbd>Win</kbd>+<kbd>R</kbd>, type <code>cmd</code>, press Enter) and paste';
  $("#d-guide").innerHTML=[
-  step("Battery capacity history from Windows (once, then whenever you like)","Easiest: <b>Battery health → Diagnostics → Import Windows battery report → Run</b> (or taskbar → Battery health ▸ Import). The result appears in the Diagnostics table and the capacity chart; a repeat import says “nothing new” instead of duplicating.<br>Manual alternative (if the button reports an error): open <b>Command Prompt</b> and run<pre class=\"cmd2\">powercfg /batteryreport /xml /output \"%USERPROFILE%\\Desktop\\battery-report.xml\"</pre>then<pre class=\"cmd2\">"+esc(exe)+" health import \"%USERPROFILE%\\Desktop\\battery-report.xml\"</pre>Verify: <code>"+esc(exe)+" health</code> lists the days; the Battery health page shows them after the dashboard is reopened."),
-  step("Laptop component power (Open Hardware Monitor)","Keep Open Hardware Monitor running with <b>Options → Log Sensors</b> ticked (logging interval 1 s is fine). This app only reads its CSVs. The folder is set in config.ini:<pre class=\"cmd2\">[TELEMETRY]\nohm_directory = "+esc(ohm)+"</pre>(Tools ▾ → Edit config.ini; the service picks it up within seconds.) Verify: the Live page’s laptop details show “Component readings from Open Hardware Monitor”."),
-  step("Import Open Hardware Monitor history (including OpenHardwareMonitor.zip)","Automatic once a day (10 minutes after the service starts, background priority). To start it now: <b>Import history now</b> above, taskbar → Tools → Import laptop telemetry history, or<pre class=\"cmd2\">"+esc(exe)+" telemetry import</pre>The zip is read directly; nothing is extracted to disk. Progress shows above; <code>"+esc(exe)+" telemetry status</code> prints what is stored. Re-running skips days already imported."),
-  step("Monthly 7-Zip archives of raw logs (optional, off by default)","Needs 7-Zip (found: "+(I.seven_zip?"yes":"no")+"). Turn on in Settings → Laptop telemetry (archive closed months) or press <b>Archive closed months</b>. Each month becomes <code>archives\\ohm\\OHM_YYYY-MM.7z</code>, tested before anything else happens. The loose CSVs are deleted only if you also set <code>archive_delete_originals = true</code> in config.ini. The history the app shows does not depend on the raw files: it is already in its own store."),
-  step("Native readings without Open Hardware Monitor","Run <code>"+esc(exe)+" telemetry probe</code> in Command Prompt: it lists whether this laptop exposes NVIDIA NVML (GPU power) and the Windows Energy Meter counters (CPU power). Available ones are used automatically when Open Hardware Monitor is not running."),
-  step("Plug history gaps and cloud statistics","Missing plug periods: taskbar → Tools → Fetch missing plug history. Smart Life cloud history: control menu (Tools ▾ → control menu) → Cloud tools."),
-  step("Where everything is","Logs and history: <code>"+esc(BOOT.logDir)+"</code> · dashboard file: <code>"+esc(BOOT.exportDir)+"</code> · program: <code>"+esc(BOOT.exeDir)+"</code>. A logs ZIP for support: taskbar → Tools → Create logs ZIP.")].join("");
+  step("Battery capacity history from Windows (once, then whenever you like)","Easiest: <b>Battery health → Diagnostics → Import Windows battery report → Run</b> (or taskbar icon → Battery health ▸ Import Windows battery report). The result appears in the Diagnostics table and on the capacity chart; a repeated import says “nothing new” instead of adding duplicates.<br>If the button reports an error, do it by hand. "+CP+" these two commands one after the other:"+cmd('powercfg /batteryreport /xml /output "%USERPROFILE%\\Desktop\\battery-report.xml"')+cmd(exe+' health import "%USERPROFILE%\\Desktop\\battery-report.xml"')+"Check: the second command prints how many capacity entries were new. Then reopen the dashboard; the Battery health page shows them."),
+  step("Laptop component power: native readings, Open Hardware Monitor as backup","The service reads NVIDIA (NVML) and the Windows Energy Meter counters itself. To see which of these this laptop offers, "+CP.replace("Open","open")+":"+cmd(exe+" telemetry probe")+"Open Hardware Monitor fills in whatever the native readings do not cover (CPU loads and temperatures; CPU power if the Energy Meter counters are missing). Keep it running with <b>Options → Log Sensors</b> ticked. Its folder is "+(ohm?"<code>"+esc(ohm)+"</code>":"not found yet (start Open Hardware Monitor, or set <code>ohm_directory</code> under [TELEMETRY] in config.ini: Tools ▾ → Edit config.ini)")+". Check: click <b>Laptop</b> on the Live page; each value shows its source."),
+  step("Import Open Hardware Monitor history (including OpenHardwareMonitor.zip)","Runs by itself once a day (10 minutes after the service starts, at low priority). To start it now press <b>Import history now</b> above, or use taskbar icon → Tools → Import laptop telemetry history, or:"+cmd(exe+" telemetry import")+"The zip is read in place; nothing is extracted. Progress shows above. To see what is stored:"+cmd(exe+" telemetry status")+"Days already imported are skipped."),
+  step("Monthly 7-Zip archives of raw Open Hardware Monitor logs","Needs 7-Zip ("+(I.seven_zip?"found":"<b>not found</b>: install 7-Zip or set <code>seven_zip_path</code> under [ARCHIVAL]")+"). Currently <b>"+(arcOn?"on":"off")+"</b> (Settings → Laptop telemetry). Each closed month of loose daily CSVs becomes <code>"+esc(I.archive_dir||"archives")+"\\ohm\\OHM_YYYY-MM.7z</code> and is tested before anything else happens. "+(del?"The loose CSVs of an archived month are then deleted, but only days already imported into this app's history; the rest stay until imported.":"The loose CSVs are kept (<code>archive_delete_originals = false</code> in config.ini).")+" Days that are only inside OpenHardwareMonitor.zip are already compressed and stay as they are. Press <b>Archive closed months</b> to run it now."),
+  step("Missing plug history and Smart Life cloud statistics","Missing plug periods: taskbar icon → Tools → Fetch missing plug history. Smart Life / Tuya cloud history: Tools ▾ → control menu (administrator) → Cloud tools."),
+  step("Where everything is","History and logs: <code>"+esc(BOOT.logDir)+"</code><br>Dashboard page (and the temporary detail files of the open page, in its <code>view</code> folder, replaced each time the dashboard opens): <code>"+esc(BOOT.exportDir)+"</code><br>Program and config.ini: <code>"+esc(BOOT.exeDir)+"</code><br>A logs ZIP for support: taskbar icon → Tools → Create logs ZIP.")].join("");
+ $$("#d-guide .cpy").forEach(b=>b.onclick=()=>{const t=b.dataset.c;const ok=()=>{b.textContent="Copied ✓";setTimeout(()=>b.textContent="Copy",1600)};
+  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(ok,()=>{selectPre(b)});else selectPre(b)});
  REFRESH.data()};
 REFRESH.data=function(){const I=BOOT.hwinfo||{},hn=live&&live.hwnow||{},S=hn.sources||{},J=hn.job;
  setHTML($("#d-src"),'<dl class="kv"><dt>Open Hardware Monitor folder</dt><dd>'+(I.ohm_dir?esc(I.ohm_dir):'<span class="note">not set — see Manual steps</span>')+'</dd>'+
@@ -1506,6 +1575,7 @@ const TXT={
 "VISUALIZER.live_updates":["dashboard","Live updates","Auto-refresh counters and graphs.","ON: this page re-reads the live data every few seconds and updates counters and graphs by itself. OFF: the page shows a snapshot and only updates when you press Refresh (saves a little CPU/disk). The service keeps recording either way."],
 "VISUALIZER.live_interval_seconds":["dashboard","Live refresh every (s)","How often the page refreshes.","Seconds between automatic refreshes. The service writes new data once per polling cycle, so values below the polling interval show no extra change."],
 "VISUALIZER.theme":["dashboard","Appearance","auto follows Windows.","auto = follow the Windows light/dark setting; dark or light = fixed. The Theme button in the top bar overrides this on this browser."],
+"VISUALIZER.accent":["dashboard","Accent style","Tech-style accents: off, subtle or full.","off = plain; subtle = thin cyan/magenta accent lines, angled tile corners and highlighted section labels; full = also a deep-blue dark palette, a faint background grid and soft glow on the main live numbers. All of it is static styling (no animation), so it costs no extra power."],
 "VISUALIZER.default_range":["dashboard","Default period","Time range chips start on.","The preselected period for history charts when you have not chosen one yet."],
 "VISUALIZER.currency_symbol":["dashboard","Currency symbol","Shown before costs.","Up to 4 characters, e.g. ₹, $, €."],
 "VISUALIZER.cost_per_kwh":["dashboard","Electricity price (per kWh)","Used for cost estimates.","Price of one kilowatt-hour in your currency. Costs on the Energy and Plugs tabs are energy × this price. Find it on your electricity bill."],
@@ -1627,6 +1697,16 @@ $("#helpc").innerHTML='<h3 style="font-size:16px">Quick guide</h3><p class="note
  '<tr><td><b>Legend</b></td><td>Click a chip to hide/show a line; double-click to show only that line. The chip shows the current value and the minimum … maximum of what is visible. Your choice is remembered.</td></tr>'+
  '<tr><td><b>Fit Y</b></td><td>Rescale the vertical axis to the visible data (on by default) or keep one scale for the whole period.</td></tr>'+
  '<tr><td><b>PNG / CSV</b></td><td>Save the graph as a picture, or the visible values as a spreadsheet file.</td></tr></table>'+
+ '<h2 class="t">How the numbers fit together</h2><table>'+
+  '<tr><td><b>Power</b> (W)</td><td>How fast energy is being used <i>right now</i>. For a mains plug: watts = volts × amps × power factor. Example: 230 V × 0.40 A = 92 VA; the plug reports 84 W, so the power factor is 84 ÷ 92 ≈ 0.91 (normal for a charger).</td></tr>'+
+  '<tr><td><b>Current</b> (A, mA)</td><td>How much electricity flows. 1 A = 1000 mA. At the same voltage, more current means more power.</td></tr>'+
+  '<tr><td><b>Energy</b> (Wh, kWh)</td><td>Power × time. 60 W for 2 hours = 120 Wh = 0.12 kWh. 1 kWh = 1000 Wh = one “unit” on the electricity bill.</td></tr>'+
+  '<tr><td><b>Cost</b></td><td>kWh × your tariff (Settings → Dashboard). 0.12 kWh × ₹7.50 = ₹0.90.</td></tr>'+
+  '<tr><td><b>Battery</b></td><td>Stores energy in Wh (Windows reports mWh: ÷ 1000). Charge % = stored ÷ full-charge capacity. Health = full-charge ÷ design capacity. Time left ≈ stored Wh ÷ the laptop’s draw in W.</td></tr>'+
+  '<tr><td><b>Other devices</b></td><td>Always-On Socket reading − Laptop Charger reading (the charger is plugged into the socket). One combined figure: the plugs cannot see individual devices.</td></tr>'+
+  '<tr><td><b>Laptop draw</b></td><td>On battery: the battery’s own discharge reading. On AC: charger watts × adapter efficiency (about 88 %) − battery charging watts, an estimate.</td></tr>'+
+  '<tr><td><b>Labels</b></td><td>'+kindTag("rep")+' read from a device as-is · '+kindTag("der")+' simple arithmetic on readings · '+kindTag("est")+' computed with an assumption or model.</td></tr></table>'+
+  '<p class="note">On the Live page, open <b>Check the numbers yourself</b> under the power flow: every figure is worked out there with the readings of that moment, so you can check it with a calculator. Plug readings are taken a few seconds apart, so small differences between figures that should match are normal.</p>'+
  '<h2 class="t">Keyboard</h2><table><tr><td><kbd>1</kbd>…<kbd>9</kbd></td><td>Switch page (Live, Battery health, Battery history … Settings; numbers shown in the side bar)</td></tr><tr><td><kbd>R</kbd></td><td>Refresh live data now</td></tr><tr><td><kbd>T</kbd></td><td>Change theme</td></tr><tr><td><kbd>W</kbd></td><td>Toggle mouse-wheel zoom</td></tr><tr><td><kbd>?</kbd></td><td>This guide</td></tr><tr><td><kbd>Esc</kbd></td><td>Close this guide / clear pinned points</td></tr></table>'+
  '<h2 class="t">Battery health: what the labels mean</h2><table>'+["rep","der","est","pre","asm"].map(k=>'<tr><td>'+kindTag(k)+'</td><td>'+KIND[k][1]+'</td></tr>').join("")+'</table><p class="note">Every health check only observes normal use; none of them charges, discharges or loads the battery. Start them from the Battery health page, the taskbar menu (Battery health ▸) or the command line (<code>battery_telemetry health</code>).</p>'+
  '<h2 class="t">Colours and marks</h2><p class="note">Green dashed line = plug switched ON · red dashed line = switched OFF · reddish band = plug unreachable · ▲ amber badge “HELD” = manual plug control is active (automatic rules ignore that plug).</p><div class="row"><button class="btn pri sm" id="helpclose" data-tip="Close the guide.">Close</button></div>';

@@ -66,6 +66,7 @@ pub const DEFS: &[Def] = &[
     d("VISUALIZER.live_updates", Kind::Bool, "true"),
     d("VISUALIZER.live_interval_seconds", Kind::Int(2, 300), "5"),
     d("VISUALIZER.theme", Kind::Enum(&["auto", "dark", "light"]), "auto"),
+    d("VISUALIZER.accent", Kind::Enum(&["off", "subtle", "full"]), "subtle"),
     d("VISUALIZER.default_range", Kind::Enum(&["1h", "6h", "24h", "7d", "30d", "all"]), "24h"),
     d("ARCHIVAL.auto_archive", Kind::Bool, "true"),
     d("TELEMETRY.topology", Kind::Enum(&["chain", "separate"]), "chain"),

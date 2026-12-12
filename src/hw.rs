@@ -711,25 +711,40 @@ pub fn archive_months(seven: &Path, archive_dir: &Path, ohm_dir: &Path, log_dir:
 }
 
 /// Facts for the dashboard's Data & archives page (cheap: zip central directory and file sizes only).
+/// The Open Hardware Monitor folder in effect: the configured one, or with `ohm_directory = auto` the folder of the
+/// running OpenHardwareMonitor.exe (None when it is not running).
+pub fn ohm_dir(cfg: &crate::config::Config) -> Option<PathBuf> {
+    cfg.telemetry.ohm_dir.clone().or_else(|| if cfg.telemetry.ohm_auto { find_ohm_dir() } else { None })
+}
+
 pub fn info_json(cfg: &crate::config::Config) -> String {
-    let all = read_range(&cfg.log_dir, 0, u32::MAX);
+    // one month in memory at a time
+    let (mut minutes, mut imported, mut first, mut last) = (0usize, 0usize, None::<u32>, None::<u32>);
+    for (_, p) in month_files(&cfg.log_dir) {
+        let r = read_file(&p);
+        minutes += r.len();
+        imported += r.iter().filter(|x| x.flags & F_IMPORTED != 0).count();
+        if let Some(a) = r.iter().map(|x| x.ts).min() { first = Some(first.map_or(a, |f: u32| f.min(a))); }
+        if let Some(b) = r.iter().map(|x| x.ts).max() { last = Some(last.map_or(b, |l: u32| l.max(b))); }
+    }
+    let od = ohm_dir(cfg);
     let c = crate::timeutil::local_civil(crate::timeutil::now_unix());
-    let (srcs, errs) = cfg.telemetry.ohm_dir.as_ref().map(|d| sources(d, (c.year, c.month as u32, c.day as u32))).unwrap_or_default();
+    let (srcs, errs) = od.as_ref().map(|d| sources(d, (c.year, c.month as u32, c.day as u32))).unwrap_or_default();
     let done = load_done(&cfg.log_dir.join("control"));
     let zipped = srcs.iter().filter(|s| matches!(s, Source::Zip(..))).count();
     let raw: u64 = srcs.iter().map(|s| match s { Source::File(_, n) => *n, Source::Zip(_, e) => e.usize_ }).sum();
-    let zip_bytes: u64 = cfg.telemetry.ohm_dir.as_ref().map(|d| std::fs::read_dir(d).into_iter().flatten().flatten()
+    let zip_bytes: u64 = od.as_ref().map(|d| std::fs::read_dir(d).into_iter().flatten().flatten()
         .filter(|e| e.file_name().to_string_lossy().to_ascii_lowercase().ends_with(".zip")).filter_map(|e| e.metadata().ok()).map(|m| m.len()).sum()).unwrap_or(0);
     let store: u64 = std::fs::read_dir(&cfg.log_dir).into_iter().flatten().flatten()
         .filter(|e| { let n = e.file_name().to_string_lossy().into_owned(); n.starts_with("hw_") && n.ends_with(".bin") }).filter_map(|e| e.metadata().ok()).map(|m| m.len()).sum();
     serde_json::json!({
-        "ohm_dir": cfg.telemetry.ohm_dir.as_ref().map(|p| p.display().to_string()),
+        "ohm_dir": od.as_ref().map(|p| p.display().to_string()), "ohm_auto": cfg.telemetry.ohm_auto && cfg.telemetry.ohm_dir.is_none(),
+        "archive_dir": cfg.archive.archive_dir.display().to_string(), "native_gpu": cfg.telemetry.native_gpu, "native_cpu": cfg.telemetry.native_cpu,
         "days_available": srcs.len(), "days_in_zip": zipped, "days_imported": srcs.iter().filter(|s| done.contains(&s.key())).count(),
         "raw_bytes": raw, "zip_bytes": zip_bytes, "store_bytes": store, "problems": errs,
         "first_day": srcs.first().and_then(|s| s.date()).map(|d| format!("{:04}-{:02}-{:02}", d.0, d.1, d.2)),
         "last_day": srcs.last().and_then(|s| s.date()).map(|d| format!("{:04}-{:02}-{:02}", d.0, d.1, d.2)),
-        "minutes": all.len(), "first": all.first().map(|r| r.ts), "last": all.last().map(|r| r.ts),
-        "minutes_imported": all.iter().filter(|r| r.flags & F_IMPORTED != 0).count(),
+        "minutes": minutes, "first": first, "last": last, "minutes_imported": imported,
         "archives": archives(&cfg.archive.archive_dir), "seven_zip": crate::archive::find_7z(&cfg.archive.seven_zip_path).is_some(),
         "archive_ohm": cfg.telemetry.archive_ohm, "archive_delete_originals": cfg.telemetry.archive_delete_originals, "archive_after_days": cfg.telemetry.archive_after_days,
         "auto_collect": cfg.telemetry.auto_import, "topology": if cfg.telemetry.chain { "chain" } else { "separate" }, "charger_efficiency": cfg.telemetry.charger_efficiency,
