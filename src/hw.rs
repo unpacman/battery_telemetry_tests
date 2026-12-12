@@ -301,17 +301,48 @@ pub fn to_json(recs: &[CompRec]) -> String {
     s
 }
 
-/// What the dashboard embeds: the last 3 days at 1 min, the last 60 days at 10 min, everything older hourly.
+fn month_files(dir: &Path) -> Vec<(String, PathBuf)> {
+    let mut v: Vec<(String, PathBuf)> = std::fs::read_dir(dir).into_iter().flatten().flatten().filter_map(|e| {
+        let n = e.file_name().to_string_lossy().to_string();
+        let ym = n.strip_prefix("hw_")?.strip_suffix(".bin")?.to_string();
+        crate::export::norm_month(&ym).map(|m| (m, e.path()))
+    }).collect();
+    v.sort();
+    v
+}
+
+/// Stored months: (YYYY_MM, first ts, last ts, minutes).
+pub fn months(dir: &Path) -> Vec<(String, u32, u32, usize)> {
+    month_files(dir).into_iter().filter_map(|(m, p)| {
+        let n = std::fs::metadata(&p).ok()?.len().saturating_sub(MAGIC.len() as u64) as usize / REC;
+        if n == 0 { return None; }
+        let r = read_file(&p);
+        Some((m, r.first()?.ts, r.last()?.ts, n))
+    }).collect()
+}
+
+/// One month at full (per-minute) resolution, for the page's view files.
+pub fn month_json(dir: &Path, ym: &str) -> (usize, String) {
+    let mut r = read_file(&dir.join(format!("hw_{ym}.bin")));
+    r.sort_by_key(|x| x.ts);
+    r.dedup_by_key(|x| x.ts);
+    (r.len(), to_json(&r))
+}
+
+/// What the dashboard embeds: everything hourly (one month in memory at a time) and the last 3 days per minute;
+/// full-resolution months are loaded by the page when it shows them (export::view_write).
 pub fn dashboard_json(dir: &Path, now: u32) -> String {
-    let all = read_range(dir, 0, u32::MAX);
-    if all.is_empty() { return "null".into(); }
-    let (a, b) = (now.saturating_sub(3 * 86_400), now.saturating_sub(60 * 86_400));
-    let old: Vec<CompRec> = all.iter().filter(|r| r.ts < b).copied().collect();
-    let mid: Vec<CompRec> = all.iter().filter(|r| r.ts >= b && r.ts < a).copied().collect();
-    let new: Vec<CompRec> = all.iter().filter(|r| r.ts >= a).copied().collect();
-    let mut v = downsample(&old, 3600);
-    v.extend(downsample(&mid, 600));
-    v.extend(new);
+    let a = now.saturating_sub(3 * 86_400);
+    let mut v = vec![];
+    for (_, p) in month_files(dir) {
+        let mut r = read_file(&p);
+        r.sort_by_key(|x| x.ts);
+        r.dedup_by_key(|x| x.ts);
+        let k = r.partition_point(|x| x.ts < a);
+        v.extend(downsample(&r[..k], 3600));
+        v.extend_from_slice(&r[k..]);
+    }
+    if v.is_empty() { return "null".into(); }
     to_json(&v)
 }
 
@@ -319,7 +350,34 @@ pub fn dashboard_json(dir: &Path, now: u32) -> String {
 
 /// Latest component reading (live).
 #[derive(Clone, Copy, Debug, Default)]
-pub struct Latest { pub ts: u32, pub v: [f32; NF], pub flags: u16 }
+pub struct Latest { pub ts: u32, pub v: [f32; NF], pub flags: u16, /** per field: 0 = none, 1 = native, 2 = Open Hardware Monitor */ pub src: [u8; NF] }
+
+/// v2.6: native readings first, Open Hardware Monitor only for what native sources do not provide (or when they fail).
+pub fn merge_latest(native: Option<Latest>, ohm: Option<Latest>) -> Option<Latest> {
+    if native.is_none() && ohm.is_none() { return None; }
+    let mut o = Latest { ts: native.or(ohm).map(|l| l.ts).unwrap_or(0), v: [f32::NAN; NF], flags: 0, src: [0; NF] };
+    for i in 0..NF {
+        if let Some(n) = native.filter(|n| n.v[i].is_finite()) { o.v[i] = n.v[i]; o.src[i] = 1; }
+        else if let Some(h) = ohm.filter(|h| h.v[i].is_finite()) { o.v[i] = h.v[i]; o.src[i] = 2; }
+    }
+    if o.src.contains(&1) { o.flags |= native.map_or(0, |n| n.flags); }
+    if o.src.contains(&2) { o.flags |= F_OHM; }
+    Some(o)
+}
+
+/// Same rule for stored minutes: a native value wins; Open Hardware Monitor fills the rest.  Peaks (cpu_w_max,
+/// gpu_w_max) keep the higher of the two, because OHM samples every second and native every 5 seconds.
+pub fn merge_minute(native: Option<&CompRec>, ohm: Option<&CompRec>) -> Option<CompRec> {
+    let (n, h) = match (native, ohm) { (None, None) => return None, (Some(n), None) => return Some(*n), (None, Some(h)) => return Some(*h), (Some(n), Some(h)) => (n, h) };
+    let mut o = CompRec::empty(n.ts);
+    let mut nused = false;
+    for i in 0..NF {
+        if i == 5 || i == 6 { o.v[i] = match (n.v[i].is_finite(), h.v[i].is_finite()) { (true, true) => n.v[i].max(h.v[i]), (true, false) => n.v[i], (false, true) => h.v[i], _ => f32::NAN }; continue; }
+        if n.v[i].is_finite() { o.v[i] = n.v[i]; nused = true; } else { o.v[i] = h.v[i]; }
+    }
+    o.flags = (if nused { n.flags } else { 0 }) | h.flags;
+    Some(o)
+}
 
 /// Follows today's OHM log, reading only bytes appended since the last call.
 #[derive(Default)]
@@ -378,7 +436,7 @@ impl Tail {
                 done.extend(std::mem::take(&mut p.out));
             }
         }
-        let latest = self.last.filter(|(ts, _)| now.abs_diff(*ts) <= 20).map(|(ts, v)| Latest { ts, v, flags: F_OHM });
+        let latest = self.last.filter(|(ts, _)| now.abs_diff(*ts) <= 20).map(|(ts, v)| Latest { ts, v, flags: F_OHM, src: [2; NF] });
         (latest, done)
     }
 }
@@ -573,7 +631,12 @@ pub fn import(log_dir: &Path, ohm_dir: &Path, now: u32, cancel: &std::sync::atom
 /// (7-Zip LZMA2, verified with `7z t`).  Originals are deleted only when `delete_originals` is set, and only after the
 /// archive for that month tested OK.  Zip members are extracted one month at a time into a temporary folder next to
 /// the archive.
-pub fn archive_months(seven: &Path, archive_dir: &Path, ohm_dir: &Path, now: u32, min_age_days: u32, delete_originals: bool, cancel: &std::sync::atomic::AtomicBool) -> JobStatus {
+/// Only LOOSE daily CSVs are archived: days that exist only inside a zip (OpenHardwareMonitor.zip) are already compressed and
+/// stay where they are (re-packing them would store them twice).  A loose CSV is deleted (with `delete_originals`) only
+/// after its month's archive tested OK AND the day is already in this app's own history (imported), so nothing is lost.
+pub fn archive_months(seven: &Path, archive_dir: &Path, ohm_dir: &Path, log_dir: &Path, now: u32, min_age_days: u32, delete_originals: bool, cancel: &std::sync::atomic::AtomicBool) -> JobStatus {
+    let imported = load_done(&log_dir.join("control"));
+    let mut kept_unimported = 0usize;
     use std::collections::BTreeMap;
     let out_dir = archive_dir.join("ohm");
     let _ = std::fs::create_dir_all(&out_dir);
@@ -585,7 +648,7 @@ pub fn archive_months(seven: &Path, archive_dir: &Path, ohm_dir: &Path, now: u32
         let Some((y, m, d)) = s.date() else { continue };
         let last_day = crate::timeutil::local_to_unix(if m == 12 { y + 1 } else { y }, if m == 12 { 1 } else { m + 1 }, 1, 0, 0, 0).unwrap_or(u32::MAX);
         let _ = d;
-        if (y, m) < (c.year, c.month as u32) && last_day <= cutoff { months.entry((y, m)).or_default().push(s); }
+        if matches!(s, Source::File(..)) && (y, m) < (c.year, c.month as u32) && last_day <= cutoff { months.entry((y, m)).or_default().push(s); }
     }
     let todo: Vec<((i32, u32), Vec<Source>)> = months.into_iter().filter(|((y, m), _)| !out_dir.join(format!("OHM_{y:04}-{m:02}.7z")).exists()).collect();
     job_set(|j| *j = JobStatus { kind: "archive".into(), total: todo.len(), running: true, errors: errs, ..Default::default() });
@@ -631,7 +694,7 @@ pub fn archive_months(seven: &Path, archive_dir: &Path, ohm_dir: &Path, now: u32
         packed += sz;
         ok_months += 1;
         if delete_originals {
-            for s in list { if let Source::File(p, _) = s { let _ = std::fs::remove_file(p); } }
+            for s in list { if let Source::File(p, _) = s { if imported.contains(&s.key()) { let _ = std::fs::remove_file(p); } else { kept_unimported += 1; } } }
         }
     }
     let mut out = JOB.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default();
@@ -640,7 +703,7 @@ pub fn archive_months(seven: &Path, archive_dir: &Path, ohm_dir: &Path, now: u32
     out.done = ok_months;
     out.summary = if todo.is_empty() { "Archive: every closed month is already archived.".into() } else {
         format!("Archived {ok_months} month(s): {:.1} GB → {:.0} MB ({:.0} % smaller){}{}.", raw as f64 / 1e9, packed as f64 / 1e6, 100.0 * (1.0 - packed as f64 / raw.max(1) as f64),
-            if delete_originals { "; loose daily CSVs of archived months removed" } else { "; originals kept (delete_originals = false)" },
+            if delete_originals { if kept_unimported > 0 { format!("; loose daily CSVs removed except {kept_unimported} not imported yet (kept until imported)") } else { "; loose daily CSVs of archived months removed".to_string() } } else { "; originals kept (archive_delete_originals = false)".to_string() },
             if out.errors.is_empty() { String::new() } else { format!("; {} problem(s)", out.errors.len()) })
     };
     *JOB.lock().unwrap_or_else(|e| e.into_inner()) = Some(out.clone());
@@ -701,9 +764,10 @@ pub fn spawn(sh: std::sync::Arc<crate::engine::Shared>) {
     let _ = std::thread::Builder::new().name("hw".into()).stack_size(512 * 1024).spawn(move || {
         let started = crate::timeutil::now_unix();
         let mut tail = Tail::default();
-        let mut agg = MinuteAgg::default();
         let (mut nvml, mut emi): (Option<crate::hwnative::Nvml>, Option<crate::hwnative::Emi>) = (None, None);
-        let (mut nvml_tried, mut emi_tried) = (false, false);
+        let (mut nvml_tried, mut emi_tried) = (0u32, 0u32);
+        let mut nagg = MinuteAgg::default();
+        let mut pend: std::collections::BTreeMap<u32, (Option<CompRec>, Option<CompRec>)> = Default::default();
         let cancel = Arc::new(AtomicBool::new(false));
         let running = Arc::new(AtomicBool::new(false));
         let mut last_auto_day = 0u32;
@@ -728,31 +792,37 @@ pub fn spawn(sh: std::sync::Arc<crate::engine::Shared>) {
             let cfg = if cfg0.telemetry.ohm_auto && auto_dir.is_some() { let mut c = (*cfg0).clone(); c.telemetry.ohm_dir = auto_dir.clone(); std::sync::Arc::new(c) } else { cfg0 };
             let t = &cfg.telemetry;
             let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                // 1. Open Hardware Monitor
-                let (mut lat, mut done) = match &t.ohm_dir { Some(d) => tail.poll(d, now), None => (None, vec![]) };
-                let ohm_live = lat.is_some();
-                // 2. native sources fill what OHM does not provide
-                let want_gpu = t.native_gpu == "on" || (t.native_gpu == "auto" && !lat.map_or(false, |l| l.v[4].is_finite()));
-                if want_gpu && !nvml_tried { nvml = crate::hwnative::Nvml::open(); nvml_tried = true; }
-                if t.native_cpu && !lat.map_or(false, |l| l.v[0].is_finite()) && !emi_tried { emi = crate::hwnative::Emi::open(); emi_tried = true; }
-                let mut native = Latest { ts: now, v: [f32::NAN; NF], flags: 0 };
+                // 1. Open Hardware Monitor (backup / supplement)
+                let (ohm_lat, ohm_done) = match &t.ohm_dir { Some(d) => tail.poll(d, now), None => (None, vec![]) };
+                let ohm_live = ohm_lat.is_some();
+                // 2. native sources first.  NVIDIA: `auto` polls NVML while Open Hardware Monitor runs (it polls the GPU anyway)
+                //    or the laptop is on AC — on battery alone, polling could keep a sleeping Optimus GPU awake.
+                let on_ac = crate::battery::read().map_or(true, |b| b.ac);
+                let want_gpu = t.native_gpu == "on" || (t.native_gpu == "auto" && (ohm_live || on_ac));
+                if want_gpu && nvml.is_none() && now.saturating_sub(nvml_tried) >= 600 { nvml = crate::hwnative::Nvml::open(); nvml_tried = now; }
+                if t.native_cpu && emi.is_none() && now.saturating_sub(emi_tried) >= 600 { emi = crate::hwnative::Emi::open(); emi_tried = now; }
+                let mut native = Latest { ts: now, v: [f32::NAN; NF], flags: 0, src: [0; NF] };
                 if want_gpu { if let Some(g) = nvml.as_ref().map(|n| n.read()) {
                     if let Some(p) = g.power_w { native.v[4] = p; native.flags |= F_NATIVE_GPU; }
                     if let Some(x) = g.load { native.v[8] = x; } if let Some(x) = g.temp { native.v[10] = x; }
                 } }
-                if t.native_cpu && !ohm_live { if let Some(c) = emi.as_ref().map(|e| e.read()) {
+                if t.native_cpu { if let Some(c) = emi.as_ref().map(|e| e.read()) {
                     if let Some(p) = c.pkg_w { native.v[0] = p; native.flags |= F_NATIVE_CPU; }
                     if let Some(p) = c.cores_w { native.v[1] = p; } if let Some(p) = c.gfx_w { native.v[2] = p; } if let Some(p) = c.dram_w { native.v[3] = p; }
                 } }
-                if native.flags != 0 {
-                    match lat.as_mut() {
-                        Some(l) => { for i in 0..NF { if !l.v[i].is_finite() && native.v[i].is_finite() { l.v[i] = native.v[i]; } } l.flags |= native.flags; }
-                        None => lat = Some(native),
-                    }
-                    if !ohm_live { native.v[5] = native.v[0]; native.v[6] = native.v[4]; if let Some(r) = agg.push(now, &native.v, native.flags) { done.push(r); } }
+                let have_native = native.v.iter().any(|x| x.is_finite());
+                let lat = merge_latest(have_native.then_some(native), ohm_lat);
+                // 3. history: native minutes and OHM minutes meet in a short buffer and are merged field by field
+                if have_native { native.v[5] = native.v[0]; native.v[6] = native.v[4]; if let Some(r) = nagg.push(now, &native.v, native.flags) { pend.entry(r.ts).or_default().0 = Some(r); } }
+                for r in ohm_done { pend.entry(r.ts).or_default().1 = Some(r); }
+                let mut done = vec![];
+                while let Some((&k, _)) = pend.iter().next() {
+                    if k + 60 + 20 > now && pend.len() < 30 { break; }
+                    let (n, h) = pend.remove(&k).unwrap();
+                    if let Some(m) = merge_minute(n.as_ref(), h.as_ref()) { done.push(m); }
                 }
                 *LATEST.lock().unwrap_or_else(|e| e.into_inner()) = lat;
-                *SOURCES.lock().unwrap_or_else(|e| e.into_inner()) = (ohm_live, nvml.is_some() && want_gpu, emi.is_some());
+                *SOURCES.lock().unwrap_or_else(|e| e.into_inner()) = (ohm_live, nvml.is_some() && want_gpu && native.v[4].is_finite(), emi.is_some() && native.v[0].is_finite());
                 if !done.is_empty() {
                     if let Err(e) = append(&cfg.log_dir, &done) {
                         crate::logger::log_limited(crate::logger::Level::Warn, "hw-write", std::time::Duration::from_secs(3600), &format!("[BT-S408] cannot write laptop telemetry history: {e}"));
@@ -793,7 +863,7 @@ pub fn spawn(sh: std::sync::Arc<crate::engine::Shared>) {
                         }
                         if kind.contains("archive") && !c2.load(Ordering::Relaxed) {
                             match crate::archive::find_7z(&cfg2.archive.seven_zip_path) {
-                                Some(z) => { let j = archive_months(&z, &cfg2.archive.archive_dir, &ohm, crate::timeutil::now_unix(), cfg2.telemetry.archive_after_days, cfg2.telemetry.archive_delete_originals, &c2); crate::log_info!("Laptop telemetry: {}", j.summary); }
+                                Some(z) => { let j = archive_months(&z, &cfg2.archive.archive_dir, &ohm, &cfg2.log_dir, crate::timeutil::now_unix(), cfg2.telemetry.archive_after_days, cfg2.telemetry.archive_delete_originals, &c2); crate::log_info!("Laptop telemetry: {}", j.summary); }
                                 None => { *JOB.lock().unwrap_or_else(|e| e.into_inner()) = Some(JobStatus { kind: "archive".into(), finished: Some(crate::timeutil::now_unix()), summary: "7-Zip was not found: monthly archives need 7-Zip ([ARCHIVAL] seven_zip_path).".into(), errors: vec!["7-Zip missing".into()], ..Default::default() }); }
                             }
                         }
@@ -876,7 +946,7 @@ pub fn flow(chain: bool, eff: f64, ac: bool, charging: bool, batt_mw: Option<i32
     let fin = |x: f32| x.is_finite().then_some(x as f64);
     let (cpu, dram, gpu) = parts.map(|p| (fin(p.0), fin(p.1), fin(p.2))).unwrap_or((None, None, None));
     let rest = laptop.and_then(|l| { let k = cpu.unwrap_or(0.0) + dram.unwrap_or(0.0) + gpu.unwrap_or(0.0); (cpu.is_some() || gpu.is_some()).then(|| l - k) });
-    let src = |f: u16| if f & F_OHM != 0 { "Open Hardware Monitor" } else if f & (F_NATIVE_CPU | F_NATIVE_GPU) != 0 { "native" } else { "" };
+    let src = |f: u16| match (f & (F_NATIVE_CPU | F_NATIVE_GPU) != 0, f & F_OHM != 0) { (true, true) => "native + Open Hardware Monitor", (true, false) => "native", (false, true) => "Open Hardware Monitor", _ => "" };
     let others = if chain { socket.w.zip(charger.w).map(|(s, c)| s as f64 - if charger_on { c as f64 } else { 0.0 }) } else { socket.w.map(|s| s as f64) };
     json!({
         "topology": if chain { "chain" } else { "separate" },
@@ -894,6 +964,8 @@ pub fn flow(chain: bool, eff: f64, ac: bool, charging: bool, batt_mw: Option<i32
             "rest_w": rest.map(|x| r1(x.max(0.0))), "rest_negative": rest.map_or(false, |x| x < -2.0),
             "cpu_load": hw.and_then(|h| fin(h.v[7])).map(r1), "gpu_load": hw.and_then(|h| fin(h.v[8])).map(r1), "cpu_temp": hw.and_then(|h| fin(h.v[9])).map(r1), "gpu_temp": hw.and_then(|h| fin(h.v[10])).map(r1),
             "source": parts.map(|p| src(p.5)), "age_s": hw.map(|h| crate::timeutil::now_unix().saturating_sub(h.ts)),
+            // v2.6: where each value came from (native first, Open Hardware Monitor fills gaps)
+            "src": hw.map(|h| { let n = |i: usize| match h.src[i] { 1 => "native", 2 => "ohm", _ => "" }; json!({"cpu_w": n(0), "cores_w": n(1), "igpu_w": n(2), "dram_w": n(3), "gpu_w": n(4), "cpu_load": n(7), "gpu_load": n(8), "cpu_temp": n(9), "gpu_temp": n(10)}) }),
         },
     })
 }
@@ -906,6 +978,26 @@ mod tests {
     pub const IDS: &str = ",/intelcpu/0/load/1,/intelcpu/0/load/0,/intelcpu/0/temperature/0,/intelcpu/0/temperature/1,/intelcpu/0/clock/1,/intelcpu/0/clock/2,/intelcpu/0/power/0,/intelcpu/0/power/1,/intelcpu/0/power/2,/intelcpu/0/power/3,/intelcpu/0/clock/0,/nvidiagpu/0/temperature/0,/nvidiagpu/0/load/0,/nvidiagpu/0/power/0";
     pub const NAMES_: &str = "Time,\"CPU Core #1\",\"CPU Total\",\"CPU Core #1\",\"CPU Package\",\"CPU Core #1\",\"CPU Core #2\",\"CPU Package\",\"CPU Cores\",\"CPU Graphics\",\"CPU DRAM\",\"Bus Speed\",\"GPU Core\",\"GPU Core\",\"GPU Power\"";
     pub fn row(t: &str, pkg: f32, gpu: f32) -> String { format!("{t},50,40,70,75,2400,2600,{pkg},{},0.5,2.5,99.7,56,11,{gpu}", pkg * 0.8) }
+
+    #[test]
+    fn native_first_ohm_fills_gaps() {
+        let mut nv = [f32::NAN; NF]; nv[0] = 18.0; nv[4] = 6.0;
+        let mut ov = [f32::NAN; NF]; ov[0] = 22.0; ov[1] = 17.0; ov[4] = 9.0; ov[7] = 40.0;
+        let l = merge_latest(Some(Latest { ts: 5, v: nv, flags: F_NATIVE_CPU | F_NATIVE_GPU, src: [1; NF] }), Some(Latest { ts: 4, v: ov, flags: F_OHM, src: [2; NF] })).unwrap();
+        assert_eq!((l.v[0], l.v[4], l.v[1], l.v[7]), (18.0, 6.0, 17.0, 40.0));
+        assert_eq!((l.src[0], l.src[4], l.src[1], l.src[7], l.src[2]), (1, 1, 2, 2, 0));
+        assert!(l.flags & F_OHM != 0 && l.flags & F_NATIVE_CPU != 0);
+        assert!(merge_latest(None, None).is_none());
+        let only_ohm = merge_latest(None, Some(Latest { ts: 4, v: ov, flags: F_OHM, src: [2; NF] })).unwrap();
+        assert_eq!((only_ohm.v[0], only_ohm.src[0]), (22.0, 2));
+        // minutes: native value wins, peaks keep the higher one, OHM fills the rest
+        let mut a = CompRec::empty(60); a.v[0] = 18.0; a.v[5] = 25.0; a.flags = F_NATIVE_CPU;
+        let mut b = CompRec::empty(60); b.v[0] = 22.0; b.v[5] = 31.0; b.v[9] = 70.0; b.flags = F_OHM;
+        let m = merge_minute(Some(&a), Some(&b)).unwrap();
+        assert_eq!((m.v[0], m.v[5], m.v[9]), (18.0, 31.0, 70.0));
+        assert_eq!(m.flags, F_NATIVE_CPU | F_OHM);
+        assert_eq!(merge_minute(None, Some(&b)).unwrap().v[0], 22.0);
+    }
 
     #[test]
     fn colmap_and_row() {
@@ -1016,7 +1108,7 @@ mod tests {
     #[test]
     fn flow_scenarios() {
         let p = |on: bool, w: f32| PlugNow { online: true, relay: Some(on), w: Some(w), v: Some(250.0), ma: Some(300) };
-        let hw = Some(Latest { ts: crate::timeutil::now_unix(), v: { let mut v = [f32::NAN; NF]; v[0] = 20.0; v[3] = 2.0; v[4] = 8.0; v }, flags: F_OHM });
+        let hw = Some(Latest { ts: crate::timeutil::now_unix(), v: { let mut v = [f32::NAN; NF]; v[0] = 20.0; v[3] = 2.0; v[4] = 8.0; v }, flags: F_OHM, src: [2; NF] });
         // both ON, charging at 23 W, charger wall 85 W, socket 145 W
         let f = flow(true, 0.88, true, true, Some(23_000), p(true, 85.0), p(true, 145.0), hw);
         assert_eq!(f["others"]["w"], 60.0);

@@ -138,6 +138,7 @@ fn main() {
         "status" => cmd_status(&args),
         "plug" => cmd_plug(&args, &pos[1..]),
         "dashboard" => cmd_dashboard(&args, !flag("--no-open")),
+        "view" => cmd_view(&args),
         "export" => cmd_export(&args, &pos[1..]),
         "archive" => cmd_archive(&args, flag("--all")),
         "check-config" => cmd_check(&args),
@@ -760,6 +761,8 @@ fn backfill_run(cfg: &config::Config, args: &[String], mut gaps: Vec<backfill::G
         }
     }
     if found == 0 { return finish(7, "The fetch finished but produced no bt_history_plug*.json file (does the window contain data for your plugs?)."); }
+    // v2.6: the scratch folder has done its job (its results are in the inbox)
+    let _ = std::fs::remove_dir_all(&work);
     finish(0, &format!("Fetched {from} .. {to}: {found} file(s) handed to the service ({}). It merges them within a minute; overlaps and duplicates are skipped.", inbox.display()))
 }
 
@@ -852,10 +855,9 @@ fn cmd_report(args: &[String], out: Option<&str>) -> i32 {
 
 fn cmd_dashboard(args: &[String], open: bool) -> i32 {
     let cfg = match load_cfg(args) { Ok(c) => c, Err(e) => fatal(&e) };
-    let rows = export::load(&cfg.log_dir, &export::all_months(&cfg.log_dir));
     let tab = flag_value(args, "--tab").unwrap_or_else(|| "overview".into());
-    let tab = if ["overview", "battery", "plugs", "energy", "cloud", "explorer", "settings"].contains(&tab.as_str()) { tab } else { "overview".into() };
-    let html = export::dashboard_html(&rows, &cfg, &export::DashOpts { tab });
+    let tab = if ["overview", "health", "battery", "plugs", "laptop", "energy", "cloud", "explorer", "alerts", "data", "settings"].contains(&tab.as_str()) { tab } else { "overview".into() };
+    let (html, total) = export::dashboard_session(&cfg, &export::DashOpts { tab });
     let _ = std::fs::create_dir_all(&cfg.export_dir);
     let mut path = flag_value(args, "--out").map(PathBuf::from).unwrap_or_else(|| cfg.export_dir.join("dashboard.html"));
     if std::fs::write(&path, &html).is_err() {
@@ -866,11 +868,27 @@ fn cmd_dashboard(args: &[String], open: bool) -> i32 {
         path = alt.join("dashboard.html");
         if let Err(e) = std::fs::write(&path, &html) { fatal(&format!("write {}: {e}", path.display())) }
     }
-    println!("{} ({} rows)", path.display(), rows.len());
+    println!("{} ({} rows)", path.display(), total);
     #[cfg(windows)]
     if open && cfg.visual.auto_launch_browser { win::open_path(&path); }
     let _ = open;
     0
+}
+
+/// v2.6: write full-resolution months for the open dashboard (asked for by the page through battery_tray.exe).
+/// `view --sid <16 hex> --kind hist|hw --months 2026-10,2026-11` (at most 4 months; only for the current session).
+fn cmd_view(args: &[String]) -> i32 {
+    let cfg = match load_cfg(args) { Ok(c) => c, Err(e) => fatal(&e) };
+    let sid = flag_value(args, "--sid").unwrap_or_default();
+    let kind = flag_value(args, "--kind").unwrap_or_default();
+    if export::view_session(&cfg).as_deref() != Some(sid.as_str()) { eprintln!("this dashboard page is out of date - reopen the dashboard"); return 2; }
+    if !export::VIEW_KINDS.contains(&kind.as_str()) { eprintln!("unknown kind"); return 2; }
+    let months: Vec<String> = flag_value(args, "--months").unwrap_or_default().split(',').filter_map(export::norm_month).take(4).collect();
+    let mut rc = 0;
+    for m in &months {
+        match export::view_write(&cfg, &sid, &kind, m) { Ok(n) => println!("{kind} {m}: {n} records"), Err(e) => { eprintln!("{kind} {m}: {e}"); rc = 1; } }
+    }
+    rc
 }
 
 fn cmd_archive(args: &[String], all: bool) -> i32 {

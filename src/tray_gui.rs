@@ -673,6 +673,15 @@ fn apply_link(args: &[String]) -> bool {
         let masked = format!("{head}?{}", q.split('&').map(|p| if p.starts_with("n=") { "n=****" } else { p }).collect::<Vec<_>>().join("&"));
         let _ = std::fs::write(data_dir.join("control").join("apply_last.txt"), format!("{} {what}\r\n{}\r\n", now_s(), masked.chars().take(300).collect::<String>()));
     };
+    // v2.6: the dashboard asks for full-resolution months of its own session (see export::view_*)
+    if let Some(r) = super::settings::parse_view(&url) {
+        note(&match &r { Ok((_, k, m)) => format!("view: {k} {}", m.join(",")), Err(e) => format!("view REFUSED: {e}") });
+        if let Ok((sid, kind, months)) = r {
+            use std::os::windows::process::CommandExt;
+            let _ = std::process::Command::new(exe_dir.join("battery_telemetry.exe")).args(["view", "--sid", &sid, "--kind", &kind, "--months", &months.join(",")]).creation_flags(0x0800_0000).spawn();
+        }
+        return true;
+    }
     if let Some(r) = super::apply::handle_action(&url, &data_dir) {
         note(&match &r { Ok(a) => format!("action ok: {a:?}"), Err(e) => format!("action REFUSED: {e}") });
         match r {

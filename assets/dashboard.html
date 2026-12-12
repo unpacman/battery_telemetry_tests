@@ -367,7 +367,16 @@ const BOOT = /*__BOOT__*/null;
 "use strict";
 const $=(s,r)=>(r||document).querySelector(s), $$=(s,r)=>Array.from((r||document).querySelectorAll(s));
 if(!BOOT){document.body.innerHTML='<div class="empty">Open this page through <code>battery_telemetry dashboard</code>.</div>';return}
-const H=BOOT.history, C=H.cols, M=H.meta, N=(C.ts||[]).length, IV=Math.max(1,M.interval||30),TH=M.thin||null,GAPMAX=TH?Math.max(IV*3,TH.bucket*3):IV*3,GAP=t=>TH&&t<TH.before?Math.max(IV*3,TH.bucket*3):IV*3;
+/* v2.6 data layer: the page embeds an OVERVIEW of all history (bucket averages that keep every state change; the newest
+   days at full resolution).  Full-resolution months are loaded only while a page shows a period of up to ~2 months
+   (plus a margin), from small files written for this dashboard run (export\view\); at most a few months stay in
+   memory.  C / N always describe what is loaded: overview + whichever months are in full detail. */
+const H=BOOT.history, M=H.meta, IV=Math.max(1,M.interval||30), OVM=M.ov||null, TH=M.thin||null, OVC=H.cols;
+let C=H.cols, N=(C.ts||[]).length;
+const VIEW=BOOT.view&&typeof BOOT.view==="object"?BOOT.view:null;
+const GAPMAX=OVM?Math.max(IV*3,OVM.bucket*3):TH?Math.max(IV*3,TH.bucket*3):IV*3;
+let FULLR=[];/* [t0,t1] ranges held at full resolution (loaded months) */
+function GAP(t){if(OVM){if(t>=OVM.full_from)return IV*3;for(const r of FULLR)if(t>=r[0]&&t<=r[1]+IV*3)return IV*3;return GAPMAX}return TH&&t<TH.before?GAPMAX:IV*3}
 const CL=BOOT.cloud||[], SCHEMA=BOOT.schema, SBY={};SCHEMA.forEach(s=>SBY[s.key]=s);
 const pad=n=>String(n).padStart(2,"0");
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -437,7 +446,7 @@ function curView(cv){const o=cv._o,s=cv._s,f=extent(o);let v=null;const g=o.grou
  if(g&&g.view)v=g.view;else if(s.view)v=s.view;else if(s.follow&&!o.cat)v=[Math.max(f[0],f[1]-s.follow),f[1]];
  return v?[Math.max(f[0],v[0]),Math.min(f[1],v[1])]:f}
 function isZoomed(cv){const f=extent(cv._o),v=curView(cv);return v[0]>f[0]+1e-9||v[1]<f[1]-1e-9}
-function setView(cv,v){const o=cv._o;if(!o.x.length)return;const f=extent(o),min=o.cat?Math.min(4,o.x.length):Math.max(10,(o.gap||IV)*2);let [a,b]=v;
+function setView(cv,v){const o=cv._o;if(!o.x.length)return;const f=extent(o),min=o.cat?Math.min(4,o.x.length):Math.max(10,(typeof o.gap==="function"?IV:(o.gap||IV))*2);let [a,b]=v;
  if(b-a<min){const c=(a+b)/2;a=c-min/2;b=c+min/2}
  if(b-a>=f[1]-f[0]-1e-9){a=f[0];b=f[1]}
  if(a<f[0]){b+=f[0]-a;a=f[0]}if(b>f[1]){a-=b-f[1];b=f[1]}a=Math.max(f[0],a);
@@ -603,14 +612,14 @@ function drawBase(cv,g,ser,L){
   if(x.type==="bar"){/* v2.4: several bar series sit side by side (they used to be drawn on top of each other) */
    const bars=ser.filter(r=>!r.hid&&r.x.type==="bar"),nb=bars.length,j=bars.indexOf(q),unit=pw/span,tot=Math.max(1,Math.min(40*nb,unit*.78)),bw=Math.max(1,tot/nb-(nb>1?1:0)),z=Y(0);
    g.globalAlpha=.88;for(let i=i0;i<=i1;i++){const v=x.y[i];if(v==null)continue;const xx=xp(o.cat?i:o.x[i])-tot/2+j*(tot/nb);g.fillRect(xx,Math.min(z,Y(v)),bw,Math.max(1,Math.abs(Y(v)-z)))}g.globalAlpha=1;continue}
-  g.lineWidth=1.7;g.lineJoin="round";g.beginPath();let pen=false,last=-1;const gap=(o.gap||GAPMAX);
-  const pt=(i,v)=>{const xx=xp(o.cat?i:o.x[i]),yy=Y(v);if(pen&&!o.cat&&o.x[i]-o.x[last]>gap)pen=false;if(!pen){g.moveTo(xx,yy);pen=true}else{if(x.step&&!env&&last>=0&&x.y[last]!=null)g.lineTo(xx,Y(x.y[last]));g.lineTo(xx,yy)}last=i};
+  g.lineWidth=1.7;g.lineJoin="round";g.beginPath();let pen=false,last=-1;const gf=typeof o.gap==="function"?o.gap:(()=>o.gap||GAPMAX);
+  const pt=(i,v)=>{const xx=xp(o.cat?i:o.x[i]),yy=Y(v);if(pen&&!o.cat&&o.x[i]-o.x[last]>gf(o.x[i]))pen=false;if(!pen){g.moveTo(xx,yy);pen=true}else{if(x.step&&!env&&last>=0&&x.y[last]!=null)g.lineTo(xx,Y(x.y[last]));g.lineTo(xx,yy)}last=i};
   if(!env){for(let i=i0;i<=i1;i++){const v=x.y[i];if(v==null||!isFinite(v)){pen=false;continue}pt(i,v)}}
   else{/* v2.6 overview rendering: when there are more samples than pixels, each 2-px column shows the min–max range
      as a soft band and the column average as the line — readable at any zoom, no flickering spikes. */
    const cols=[];let cur=null;const W2=2;
    for(let i=i0;i<=i1;i++){const v=x.y[i];if(v==null||!isFinite(v)){if(cur){cols.push(cur);cur=null}cols.push(null);continue}
-    const bb=Math.floor(xp(o.x[i])/W2),brk=cur&&o.x[i]-o.x[cur.l]>gap;if(!cur||cur.b!==bb||brk){if(cur)cols.push(cur);if(brk)cols.push(null);cur={b:bb,mn:v,mx:v,s:v,n:1,l:i,f:i}}else{cur.mn=Math.min(cur.mn,v);cur.mx=Math.max(cur.mx,v);cur.s+=v;cur.n++;cur.l=i}}
+    const bb=Math.floor(xp(o.x[i])/W2),brk=cur&&o.x[i]-o.x[cur.l]>gf(o.x[i]);if(!cur||cur.b!==bb||brk){if(cur)cols.push(cur);if(brk)cols.push(null);cur={b:bb,mn:v,mx:v,s:v,n:1,l:i,f:i}}else{cur.mn=Math.min(cur.mn,v);cur.mx=Math.max(cur.mx,v);cur.s+=v;cur.n++;cur.l=i}}
    if(cur)cols.push(cur);
    g.globalAlpha=.16;for(const c of cols){if(!c)continue;const y1=Y(c.mx),y2=Y(c.mn);g.fillRect(c.b*W2,y1,W2,Math.max(1,y2-y1))}g.globalAlpha=1;
    pen=false;for(const c of cols){if(!c){pen=false;continue}const xx=c.b*W2+1,yy=Y(c.s/c.n);if(!pen){g.moveTo(xx,yy);pen=true}else g.lineTo(xx,yy)}}
@@ -668,6 +677,46 @@ addEventListener("keydown",e=>{if(e.key==="Escape"){for(const c of charts)if(c._
 
 /* ───────── range chips ───────── */
 const RANGES=[["1h",3600],["6h",21600],["24h",86400],["7d",604800],["30d",2592000],["90d",7776000],["all",0]];
+/* ───────── v2.6 view loading: full-resolution months on demand ───────── */
+const VC={hist:{},hw:{}},VUSE={hist:[],hw:[]},VKEEP=5,VSPAN=62*86400;let VPEND={},VFAIL={},VREQ={};
+/* is every moment of w held at full resolution? */
+function fullIn(w){if(!OVM)return true;if(w[0]>=OVM.full_from)return true;let t=w[0];const R=FULLR.concat([[OVM.full_from,Infinity]]).sort((a,b)=>a[0]-b[0]);for(const r of R){if(r[0]>t+IV*3)return false;t=Math.max(t,r[1]);if(t>=w[1])return true}return t>=w[1]}
+/* plug energy in w (kWh): exact. Full-resolution data where loaded; otherwise whole days from the per-day table the page was
+   generated with (computed from every reading) and the readings for the partial days at the edges. */
+function integ(n,a,b){const w=C["w"+n];if(!w)return 0;let e=0;for(let i=Math.max(1,lower(a));i<N&&C.ts[i]<=b;i++){const dt=C.ts[i]-C.ts[i-1];if(dt<=0||dt>GAP(C.ts[i])||C.ts[i-1]<a)continue;if(w[i]!=null&&w[i-1]!=null)e+=(w[i]+w[i-1])/2*dt/3.6e6}return e}
+function kwhRange(n,w){const D=VIEW&&VIEW.daily;if(!D||!D.d||fullIn(w))return integ(n,w[0],w[1]);
+ const e=D["e"+n]||[];let s=0,a=null,b=null;D.d.forEach((k,i)=>{const d0=Date.parse(k+"T00:00:00")/1e3,d1=d0+86400;if(d0>=w[0]&&d1<=w[1]){s+=e[i]||0;if(a==null||d0<a)a=d0;if(b==null||d1>b)b=d1}});
+ if(a==null)return integ(n,w[0],w[1]);return s+integ(n,w[0],a)+integ(n,b,w[1])}
+window.BT_VIEW=(sid,k,m,d)=>{if(VIEW&&sid===VIEW.sid&&VC[k])VC[k][m]=d};
+const vUrl=(k,m)=>VIEW.base+VIEW.sid+"_"+k+"_"+m.replace("-","_")+".js";
+function vMonths(k,a,b){return((VIEW&&VIEW[k])||[]).filter(x=>x[2]>=a&&x[1]<=b).map(x=>x[0])}
+function vTouch(k,list){VUSE[k]=VUSE[k].filter(m=>!list.includes(m)).concat(list);while(VUSE[k].length>VKEEP){const m=VUSE[k].shift();delete VC[k][m]}}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function vLoad(k,list){let miss=list.filter(m=>!VC[k][m]&&!VFAIL[k+m]);if(!miss.length)return false;
+ const pre=(VIEW.pre||[]).map(x=>x.replace(":","|"));for(const m of miss)if(!VC[k][m]&&(pre.includes(k+"|"+m)||VREQ[k+m]))await loadScript(vUrl(k,m));
+ let still=miss.filter(m=>!VC[k][m]);
+ if(still.length){/* not written yet for this run: ask the taskbar app (battery_tray.exe) to write them */
+  still.forEach(m=>VREQ[k+m]=1);const a=document.createElement("a");a.href="batterytelemetry://view?s="+VIEW.sid+"&k="+k+"&m="+still.join(",");a.style.display="none";document.body.appendChild(a);a.click();a.remove();
+  const t0=Date.now();let told=false;
+  while(still.length&&Date.now()-t0<20000){await sleep(600);if(!told&&Date.now()-t0>1500){told=true;toast("Loading full detail for "+still.join(", ")+"… (shown as averages until then)","",4000)}
+   for(const m of still)await loadScript(vUrl(k,m));still=still.filter(m=>!VC[k][m])}
+  if(still.length){still.forEach(m=>VFAIL[k+m]=1);toast("Full detail for "+still.join(", ")+" could not be loaded, so averages are shown. If Windows asked to open “Battery Telemetry”, choose Open; otherwise reopen the dashboard from the taskbar icon.","bad",9000)}}
+ return miss.length>still.length}
+function composeHist(){const R=((VIEW&&VIEW.hist)||[]).filter(x=>VC.hist[x[0]]).map(x=>[x[1],x[2],VC.hist[x[0]]]).sort((a,b)=>a[0]-b[0]);
+ FULLR=R.map(r=>[r[0],r[1]]);if(!R.length){C=OVC;N=(C.ts||[]).length;return}
+ const keys=Object.keys(OVC),out={};keys.forEach(c=>out[c]=[]);const ot=OVC.ts||[];let i=0;
+ const take=(src,a,b)=>{for(const c of keys){const col=src[c];if(!col){for(let j=a;j<b;j++)out[c].push(null);continue}for(let j=a;j<b;j++)out[c].push(col[j])}};
+ for(const [t0,t1,d] of R){let j=i;while(j<ot.length&&ot[j]<t0)j++;take(OVC,i,j);while(j<ot.length&&ot[j]<=t1)j++;i=j;take(d,0,(d.ts||[]).length)}
+ take(OVC,i,ot.length);C=out;N=C.ts.length}
+function composeHw(){const R=((VIEW&&VIEW.hw)||[]).filter(x=>VC.hw[x[0]]).map(x=>[x[1],x[2],VC.hw[x[0]].rows||[]]).sort((a,b)=>a[0]-b[0]);
+ if(!R.length){HWR=HWO;return}const out=[];let i=0;
+ for(const [t0,t1,rows] of R){while(i<HWO.length&&HWO[i][0]<t0)out.push(HWO[i++]);while(i<HWO.length&&HWO[i][0]<=t1)i++;for(const r of rows)out.push(r)}
+ while(i<HWO.length)out.push(HWO[i++]);HWR=out}
+function wantView(key,w){if(!VIEW||!w)return;const span=w[1]-w[0];if(!(span>0)||span>VSPAN)return;const padS=Math.max(86400,span*.25);
+ const kinds=key==="laptop"?["hw"]:key==="explorer"?["hist","hw"]:key==="energy"?[]:["hist"];
+ for(const k of kinds){const list=vMonths(k,w[0]-padS,w[1]+padS);if(!list.length)continue;vTouch(k,list);
+  if(list.every(m=>VC[k][m]||VFAIL[k+m]))continue;if(VPEND[k]){VPEND[k].again=[key,w];continue}
+  const job={};VPEND[k]=job;vLoad(k,list).then(ch=>{VPEND[k]=null;if(ch){if(k==="hist")composeHist();else composeHw();if(REFRESH[tab])REFRESH[tab]()}if(job.again)wantView(job.again[0],job.again[1])})}}
 function rangeBar(host,key,def,cb,tipTxt){
  const st=store.get("rg_"+key)||def;const box=document.createElement("div");box.className="chips";
  box.innerHTML=RANGES.map(r=>'<button class="chip'+(st===r[0]?" on":"")+'" data-r="'+r[0]+'"'+tipA("Show only the last "+(r[0]==="all"?"— no limit: everything ever recorded":r[0])+". "+(tipTxt||""))+">"+(r[0]==="all"?"All":r[0])+"</button>").join("")+
@@ -678,7 +727,7 @@ function rangeBar(host,key,def,cb,tipTxt){
   if(isFinite(a)||isFinite(b)){out.from=isFinite(a)?a:null;out.to=isFinite(b)?b:null;$$(".chip",box).forEach(x=>x.classList.remove("on"));out.sel="custom";cb()}});
  out.set=(sel,from,to)=>{out.sel=sel||"all";out.from=from||null;out.to=to||null;$$(".chip",box).forEach(x=>x.classList.toggle("on",x.dataset.r===out.sel));const f=$('[data-k=from]',box),t=$('[data-k=to]',box);const loc=v=>{if(!v)return"";const d=new Date(v*1e3);return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())+"T"+pad(d.getHours())+":"+pad(d.getMinutes())};if(f)f.value=loc(out.from);if(t)t.value=loc(out.to);store.set("rg_"+key,out.sel)};
  out.window=()=>{const end=N?Math.max(C.ts[N-1],liveTs||0):Math.floor(Date.now()/1e3);
-  if(out.sel==="custom")return[out.from||0,out.to||end];const r=RANGES.find(x=>x[0]===out.sel);return[r&&r[1]?end-r[1]:0,end]};return out}
+  const w=out.sel==="custom"?[out.from||0,out.to||end]:(()=>{const r=RANGES.find(x=>x[0]===out.sel);return[r&&r[1]?end-r[1]:0,end]})();wantView(key,w);return w};return out}
 function lower(t){let a=0,b=N;while(a<b){const m=(a+b)>>1;if(C.ts[m]<t)a=m+1;else b=m}return a}
 function idxRange(w){const lo=lower(w[0]);let hi=lower(w[1]+1)-1;return[lo,Math.min(N-1,hi)]}
 
@@ -700,7 +749,7 @@ ICON.laptop='<rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h2
 $("#nav").innerHTML='<div class="brand"><span class="bt" id="brandbt"'+tipA("Live battery level (fills with the charge; green = charging, red = low).")+'><svg viewBox="0 0 26 16" width="26" height="16" aria-hidden="true"><rect x="1" y="2" width="21" height="12" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="23" y="6" width="2" height="4" rx=".6" fill="currentColor"/><rect class="lvl" id="brandlvl" x="3" y="4" width="0" height="8" rx="1" fill="currentColor"/><path id="brandbolt" d="M12.5 3.5 9.5 8.6h3l-1 3.9 3.3-5.3h-3z" fill="var(--bg)" stroke="none" style="display:none"/></svg></span><span>Battery Telemetry</span></div>'+
  NAVG.map(g=>'<div class="ngrp">'+g[0]+'</div>'+g[1].map(k=>{const t=TABS.find(x=>x[0]===k),i=TABS.indexOf(t)+1;return'<button class="tab" data-t="'+t[0]+'"'+tipA(t[2]+"\nShortcut: "+(t[0]==="settings"?"S":i<=9?i:i===10?"0":""))+'><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">'+ICON[t[0]]+'</svg><span>'+t[1]+'</span><kbd>'+(t[0]==="settings"?"S":i<=9?i:i===10?0:'')+'</kbd></button>'}).join("")).join("")+
  '<span class="sp"></span><div class="note" style="padding:0 10px" id="ver"></div>';
-$("#ver").textContent="v"+BOOT.version;if(TH){const n=$("#thinnote");n.style.display="block";n.textContent="ℹ To keep this page fast, data older than 14 days is shown in "+(TH.bucket/60)+"-minute steps ("+TH.from.toLocaleString()+" readings in total; every switch and offline period is kept). The recorded files are complete: CSV export from the command line (export) has everything."}
+$("#ver").textContent="v"+BOOT.version;if(TH&&!OVM){const n=$("#thinnote");n.style.display="block";n.textContent="ℹ To keep this page fast, data older than 14 days is shown in "+(TH.bucket/60)+"-minute steps ("+TH.from.toLocaleString()+" readings in total; every switch and offline period is kept). The recorded files are complete: CSV export from the command line (export) has everything."}
 const built={};
 function setTab(t){if(!TABS.some(x=>x[0]===t))t="overview";tab=t;$$(".tab").forEach(b=>b.classList.toggle("on",b.dataset.t===t));$$("section.page").forEach(s=>s.classList.toggle("on",s.id==="p-"+t));
  $("#ptitle").textContent=TABS.find(x=>x[0]===t)[1];if(!built[t]){built[t]=1;BUILD[t]()}else if(REFRESH[t])REFRESH[t]();requestAnimationFrame(redrawAll);store.set("tab",t);try{history.replaceState(null,"","#"+t)}catch(e){}$("#applybar").classList.toggle("show",t==="settings"&&Object.keys(pend).length>0);histBar()}
@@ -857,8 +906,8 @@ function flowHTML(){const nm=names(),ch=BOOT.hwinfo&&BOOT.hwinfo.topology==="sep
  const wire=(id,dir)=>'<div class="fw '+(dir||"")+'" id="'+id+'" aria-hidden="true"><i></i></div>';
  const plugIdx=k=>k==="charger"?(live&&(live.plugs||[]).find(p=>p.charger)||{}).index||1:(live&&(live.plugs||[]).find(p=>p.keep_on)||{}).index||2;
  BUILD.overview.pi={charger:plugIdx("charger"),socket:plugIdx("socket")};
- const sock=node("fn-sock",esc(nm[BUILD.overview.pi.socket-1]||"Always-On Socket"),'<span class="sw" id="fn-sock-sw" role="button" tabindex="0"></span>',false),
-  chg=node("fn-chg",esc(nm[BUILD.overview.pi.charger-1]||"Laptop Charger"),'<span class="sw" id="fn-chg-sw" role="button" tabindex="0"></span>',false);
+ const sock=node("fn-sock",esc(nm[BUILD.overview.pi.socket-1]||"Always-On Socket"),'<span class="sw" id="fn-sock-sw" role="button" tabindex="0"'+tipA("Plug state. Click to switch it (asks first); this sets a manual hold, like the taskbar menu.")+'></span>',false),
+  chg=node("fn-chg",esc(nm[BUILD.overview.pi.charger-1]||"Laptop Charger"),'<span class="sw" id="fn-chg-sw" role="button" tabindex="0"'+tipA("Plug state. Click to switch it (asks first); this sets a manual hold, like the taskbar menu.")+'></span>',false);
  return'<div class="flow2 '+(ch?"chain":"sep")+'">'+
   node("fn-mains","Mains")+wire("fw-1")+
   '<div class="fcol">'+sock+'<div class="fbranch">'+wire("fw-o","down")+node("fn-oth","Other devices")+'</div></div>'+wire("fw-2")+
@@ -892,7 +941,7 @@ BUILD.overview=function(){
  $("#o-tiles").innerHTML=T.map(t=>'<div class="tile"'+tipA(t[2])+'><span>'+t[1]+'</span><b id="t-'+t[0]+'">–</b><small id="s-'+t[0]+'"></small></div>').join("");
  $("#o-plugs").innerHTML=[1,2].map(n=>'<div class="card pcard" id="pc'+n+'"><h3><span id="pn'+n+'"></span><span class="sp"></span><button class="badge sw" id="pb'+n+'"'+tipA("Click to switch this plug (asks first). Switching from here sets a manual hold, exactly like the taskbar menu.")+'></button></h3>'+
   '<div class="grid g3m"><div class="tile"'+tipA("Power the plug is delivering right now.")+'><span>Power</span><b id="pw'+n+'">–</b></div><div class="tile"'+tipA("Mains voltage measured by the plug.")+'><span>Voltage</span><b id="pv'+n+'">–</b></div><div class="tile"'+tipA("Current drawn through the plug.")+'><span>Current</span><b id="pi'+n+'">–</b></div></div>'+
-  '<div class="row"><span class="note"'+tipA("Automatic = the configured rules decide. Hold ON / Hold OFF = you decide: the plug is switched immediately and then NO automatic rule touches it until you choose Automatic again. Survives restarts. Same control as the taskbar menu and the control menu.")+'>Control</span><div class="seg" id="hs'+n+'">'+HOLDS.map(h=>'<button data-h="'+h[0]+'"'+tipA(h[2])+'>'+h[1]+'</button>').join("")+'</div></div><div class="note" id="pt'+n+'"></div></div>').join("");
+  '<div class="row"><span class="note"'+tipA("Automatic = the configured rules decide. Hold ON / Hold OFF = you decide: the plug is switched immediately and then NO automatic rule touches it until you choose Automatic again. Survives restarts. Same control as the taskbar menu and the control menu.")+'>Control</span><div class="seg" id="hs'+n+'"'+tipA("Automatic, Hold ON or Hold OFF for this plug.")+'>'+HOLDS.map(h=>'<button data-h="'+h[0]+'"'+tipA(h[2])+'>'+h[1]+'</button>').join("")+'</div></div><div class="note" id="pt'+n+'"></div></div>').join("");
  [1,2].forEach(n=>{$("#hs"+n).addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;sendSettings([["CONTROL.plug"+n+"_hold",b.dataset.h]],"Plug "+n+" → "+b.textContent)});$("#pb"+n).onclick=e=>plugToggle(n,e.currentTarget)});
  const sw=(id,k)=>{const el=$(id);const go=e=>plugToggle(BUILD.overview.pi[k],e.currentTarget);el.onclick=go;el.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();go(e)}}};
  sw("#fn-sock-sw","socket");sw("#fn-chg-sw","charger");
@@ -1158,7 +1207,7 @@ function kpis(lo,hi){
  for(let i=lo;i<=hi;i++){const w=C.w1&&C.w1[i];if(w!=null){peak=Math.max(peak,w);if(C.r1[i]&&!C.ch[i]&&C.ac[i])stby.push(w)}
   for(let n=1;n<=2;n++)if(i>lo&&C["r"+n]&&C["r"+n][i]!==null&&C["r"+n][i-1]!==null&&C["r"+n][i]!==C["r"+n][i-1])ev++;
   if((C.o1&&C.o1[i])||(C.o2&&C.o2[i]))gaps++}
- stby.sort((a,b)=>a-b);return{dis:disH>.05?dis/disH:null,chg:chgH>.05?chg/chgH:null,cycles:dis/100,kwh,peak,standby:stby.length?stby[stby.length>>1]:null,ev,gaps}}
+ stby.sort((a,b)=>a-b);return{disH,chgH,dis:disH>.05?dis/disH:null,chg:chgH>.05?chg/chgH:null,cycles:dis/100,kwh,peak,standby:stby.length?stby[stby.length>>1]:null,ev,gaps}}
 function tiles(list){return'<div class="grid g4">'+list.map(t=>'<div class="tile"'+tipA(t[2])+'><span>'+t[0]+'</span><b>'+t[1]+'</b></div>').join("")+'</div>'}
 const noHist='<div class="empty">No telemetry recorded yet. Leave the service running for a few minutes, then press Refresh (or reopen the dashboard).</div>';
 
@@ -1173,8 +1222,8 @@ REFRESH.battery=function(){
  if(!N){$("#b-k").innerHTML=noHist;return}
  const w=BUILD.battery.rg.window(),[lo,hi]=idxRange(w);if(hi<lo){$("#b-k").innerHTML='<div class="empty">No samples in this period.</div>';BUILD.battery.cv._o={x:[],series:[],h:260};plot(BUILD.battery.cv,BUILD.battery.cv._o);return}
  const k=kpis(lo,hi);
- $("#b-k").innerHTML=tiles([["Discharge rate",k.dis==null?"–":dec(k.dis,1)+" %/h","How fast the battery percentage fell per hour while running on battery in this period."],["Charge rate",k.chg==null?"–":dec(k.chg,1)+" %/h","How fast the percentage rose per hour while charging."],["Discharge cycles",dec(k.cycles,2),"Total percentage points used on battery in this period ÷ 100: one cycle = 100 % drained."],["Samples",th(hi-lo+1),"Number of recorded readings in this period (one every ~"+IV+" s)."]]);
- const x=C.ts.slice(lo,hi+1);const cv=BUILD.battery.cv;cv._o={x,gap:GAPMAX,h:300,ymin:0,ymax:100,series:[{y:C.b.slice(lo,hi+1),color:"--b",unit:"%",label:"Battery",dec:0,step:true,tip:"Battery charge level in percent."}],
+ $("#b-k").innerHTML=tiles([["Discharge rate",k.dis==null?"–":dec(k.dis,1)+" %/h","How fast the battery percentage fell per hour while running on battery in this period."],["Charge rate",k.chg==null?"–":dec(k.chg,1)+" %/h","How fast the percentage rose per hour while charging."],["Discharge cycles",dec(k.cycles,2),"Total percentage points used on battery in this period ÷ 100: one cycle = 100 % drained."],["Time on battery",k.disH>=1?dec(k.disH,1)+" h":Math.round(k.disH*60)+" min","How long the laptop ran on battery in this period (AC unplugged)."]]);
+ const x=C.ts.slice(lo,hi+1);const cv=BUILD.battery.cv;cv._o={x,gap:GAP,h:300,ymin:0,ymax:100,series:[{y:C.b.slice(lo,hi+1),color:"--b",unit:"%",label:"Battery",dec:0,step:true,tip:"Battery charge level in percent."}],
   extra:i=>[C.ac[lo+i]?(C.ch[lo+i]?"AC · charging":"AC connected"):"on battery"]};plot(cv,cv._o)};
 
 /* ───────── PLUGS (v2.6): the two plugs side by side, then the other devices on the Always-On Socket ───────── */
@@ -1188,14 +1237,14 @@ REFRESH.plugs=function(){
  const w=BUILD.plugs.rg.window(),[lo,hi]=idxRange(w),nm=names();
  if(!hasPlug(1)&&!hasPlug(2)){box.innerHTML='<div class="empty">No plug data recorded yet.</div>';return}
  if(hi<lo){box.innerHTML='<div class="empty">No samples in this period.</div>';$("#pl-oth").innerHTML="";return}
- const k=kpis(lo,hi);let html='<div class="plugcols">';
+ const k=kpis(lo,hi),EK={1:metered(1)?kwhRange(1,w):0,2:metered(2)?kwhRange(2,w):0};let html='<div class="plugcols">';
  const SW={};
  [1,2].forEach(n=>{if(!hasPlug(n))return;
   const sw=[];for(let i=lo+1;i<=hi;i++){const r=C["r"+n];if(r[i]!==null&&r[i-1]!==null&&r[i]!==r[i-1])sw.push([C.ts[i],r[i]])}SW[n]=sw;
-  let off=0;for(let i=lo;i<=hi;i++)if(C["o"+n][i])off++;
+  let off=0;for(let i=lo;i<=hi;i++)if(C["o"+n][i]){const dt=(i<hi?C.ts[i+1]:C.ts[i])-C.ts[i];off+=Math.min(dt,GAP(C.ts[i]))}
   const pl=live&&(live.plugs||[]).find(x=>x.index===n);
   html+='<div class="plugcol"><h2 class="t">'+esc(nm[n-1])+(pl?' <button class="badge sw '+(pl.relay?"on":"off")+'" data-pn="'+n+'"'+tipA("Click to switch this plug (asks first).")+'>'+(pl.online?(pl.relay?"ON":"OFF"):"offline")+'</button>':'')+'</h2>'+
-   tiles([["Switch events",String(sw.length),"How many times the relay changed state in this period (smart charging, manual hold, app, button)."],["Offline samples",String(off),"Readings where the plug did not answer (Wi-Fi/power). Shown as reddish bands in the chart."],["Energy (measured)",metered(n)?dec(k.kwh[n-1],3)+" kWh":"–","Energy integrated from the power readings in this period (local data)."],["Cost",metered(n)?M.currency+dec(k.kwh[n-1]*M.tariff,2):"–","Energy × tariff (set in Settings → Dashboard)."]])+
+   tiles([["Switch events",String(sw.length),"How many times the relay changed state in this period (smart charging, manual hold, app, button)."],["Offline time",off?ago(off):"none","How long the plug did not answer (Wi-Fi/power) in this period. Shown as reddish bands in the chart."],["Energy (measured)",metered(n)?dec(EK[n],3)+" kWh":"–","Energy integrated from every power reading in this period (local data)."],["Cost",metered(n)?M.currency+dec(EK[n]*M.tariff,2):"–","Energy × tariff (set in Settings → Dashboard)."]])+
    '<div class="card" style="margin-top:12px"><h3>Power, voltage &amp; current</h3><div id="pc-'+n+'"></div>'+
    '<details class="evs"'+(sw.length&&sw.length<=40?" open":"")+'><summary>Switch events ('+sw.length+')</summary><div class="scroll" style="max-height:260px">'+(sw.length?'<table><tr><th>Time</th><th>Changed to</th><th>Lasted</th></tr>'+sw.slice(-300).reverse().map((s,j,a)=>{const nx=j>0?a[j-1][0]:null;return'<tr><td>'+fmt(s[0])+'</td><td><span class="badge '+(s[1]?"on":"off")+'">'+(s[1]?"ON":"OFF")+'</span></td><td>'+(nx?ago(nx-s[0]):"until now")+'</td></tr>'}).join("")+'</table>':'<div class="empty">No switching in this period.</div>')+'</div></details></div></div>'});
  box.innerHTML=html+'</div>';
@@ -1203,7 +1252,7 @@ REFRESH.plugs=function(){
  [1,2].forEach(n=>{const h=$("#pc-"+n);if(!h)return;const x=C.ts.slice(lo,hi+1),bands=[];let s=-1;
   for(let i=lo;i<=hi+1;i++){const on=i<=hi&&C["o"+n][i]===1;if(on&&s<0)s=i;if(!on&&s>=0){bands.push([C.ts[s],C.ts[Math.min(i,hi)]]);s=-1}}
   const marks=SW[n].map(m=>({t:m[0],color:m[1]?"--on":"--off"}));
-  mkChart(h,{key:"plug"+n+"_hist",group:"plugs",hide:["Current","Voltage"],x,gap:GAPMAX,h:280,bands,marks,explain:"Power in watts (left axis) with current in mA and voltage in V (right axis). Few switch events are drawn as green (ON) / red (OFF) dashed lines; many are drawn as short ticks along the top edge. Reddish bands = the plug did not answer. When the period holds more readings than the chart has pixels, each column shows the lowest–highest range as a soft band and the average as the line; zoom in (wheel or drag) to see every reading. Hide lines you do not need with the legend chips.",series:[{y:C["w"+n].slice(lo,hi+1),color:n===1?"--w1":"--w2",unit:"W",label:"Power",tip:"Power drawn through the plug."},{y:C["i"+n].slice(lo,hi+1),color:"--i",unit:"mA",label:"Current",axis:1,dec:0,tip:"Current drawn through the plug."},{y:C["v"+n].slice(lo,hi+1),color:"--v",unit:"V",label:"Voltage",axis:1,dec:0,tip:"Mains voltage at the plug."}],
+  mkChart(h,{key:"plug"+n+"_hist",group:"plugs",hide:["Current","Voltage"],x,gap:GAP,h:280,bands,marks,explain:"Power in watts (left axis) with current in mA and voltage in V (right axis). Few switch events are drawn as green (ON) / red (OFF) dashed lines; many are drawn as short ticks along the top edge. Reddish bands = the plug did not answer. When the period holds more readings than the chart has pixels, each column shows the lowest–highest range as a soft band and the average as the line; zoom in (wheel or drag) to see every reading. Hide lines you do not need with the legend chips.",series:[{y:C["w"+n].slice(lo,hi+1),color:n===1?"--w1":"--w2",unit:"W",label:"Power",tip:"Power drawn through the plug."},{y:C["i"+n].slice(lo,hi+1),color:"--i",unit:"mA",label:"Current",axis:1,dec:0,tip:"Current drawn through the plug."},{y:C["v"+n].slice(lo,hi+1),color:"--v",unit:"V",label:"Voltage",axis:1,dec:0,tip:"Mains voltage at the plug."}],
    extra:i=>[C["o"+n][lo+i]?"OFFLINE":C["r"+n][lo+i]?"relay ON":"relay OFF"]})});
  othersSection(lo,hi)};
 /* Other devices on the Always-On Socket = socket reading − charger reading (only meaningful when the charger is plugged
@@ -1223,11 +1272,11 @@ function othersSection(lo,hi){const host=$("#pl-oth");const topo=BOOT.hwinfo&&BO
    ["While charger ON / OFF",(tOn?W1(eOn/(tOn/3600)):"–")+" / "+(tOff?W1(eOff/(tOff/3600)):"–"),"Average power of the other devices while the laptop charger plug was ON and while it was OFF. Similar values mean the subtraction is consistent."]])+
   (neg>3?'<p class="note">⚠ '+neg+' samples where the socket read lower than the charger (the plugs are read a few seconds apart; such samples are clipped to 0).</p>':'')+
   '<div class="card" style="margin-top:12px"><h3>Other devices vs laptop charging</h3><div id="pl-oc"></div></div>';
- mkChart($("#pl-oc"),{key:"others_hist",group:"plugs",x,gap:GAPMAX,h:280,explain:"Blue = combined power of the other devices on the Always-On Socket (derived). Orange = laptop charger plug. Teal (right axis) = battery %. Compare how the other devices' load changes while the laptop charges and discharges.",
+ mkChart($("#pl-oc"),{key:"others_hist",group:"plugs",x,gap:GAP,h:280,explain:"Blue = combined power of the other devices on the Always-On Socket (derived). Orange = laptop charger plug. Teal (right axis) = battery %. Compare how the other devices' load changes while the laptop charges and discharges.",
   series:[{y:oth,color:"--v",unit:"W",label:"Other devices",tip:"Socket minus charger (derived)."},{y:chg,color:"--w1",unit:"W",label:"Laptop charger",tip:"Laptop charger plug power."},{y:bat,color:"--b",unit:"%",label:"Battery",axis:1,dec:0,step:true,tip:"Battery %."}]})}
 
 /* ───────── LAPTOP (v2.6): component power history (Open Hardware Monitor import + live + native) ───────── */
-const HWF=(BOOT.hw&&BOOT.hw.fields)||[],HWR=(BOOT.hw&&BOOT.hw.rows)||[],HI=k=>HWF.indexOf(k)+1;
+const HWF=(BOOT.hw&&BOOT.hw.fields)||[],HWO=(BOOT.hw&&BOOT.hw.rows)||[],HI=k=>HWF.indexOf(k)+1;let HWR=HWO;
 BUILD.laptop=function(){
  const p=$("#p-laptop");
  if(!HWR.length){p.innerHTML='<div class="wrap"><div class="card"><h3>No laptop component history yet</h3><p class="note">This page shows CPU, integrated graphics, memory and NVIDIA GPU power, loads and temperatures over time. The data comes from Open Hardware Monitor’s logs (imported, including <code>OpenHardwareMonitor.zip</code>) and from the service’s own readings. '+(BOOT.hwinfo&&BOOT.hwinfo.ohm_dir?"The import runs in the background ~10 minutes after the service starts; progress shows on <a href=\"#data\">Data &amp; archives</a>.":"Set the Open Hardware Monitor folder first — see <a href=\"#data\">Data &amp; archives → Manual steps</a>.")+'</p></div></div>';return}
@@ -1301,7 +1350,7 @@ REFRESH.data=function(){const I=BOOT.hwinfo||{},hn=live&&live.hwnow||{},S=hn.sou
 
 /* ───────── ENERGY ───────── */
 function cloudEnergyMetric(d){const ks=Object.keys(d.daily||{}).concat(Object.keys(d.monthly||{}));return ks.find(k=>k==="add_ele")||ks.find(k=>/ele|energy|kwh/i.test(k))||null}
-function localDaily(n,w){const m={};for(let i=1;i<N;i++){if(C.ts[i]<w[0]||C.ts[i]>w[1])continue;const dt=C.ts[i]-C.ts[i-1];if(dt<=0||dt>GAP(C.ts[i]))continue;const a=C["w"+n][i-1],b=C["w"+n][i];if(a==null||b==null)continue;const k=dayKey(C.ts[i]);m[k]=(m[k]||0)+(a+b)/2*dt/3.6e6}return m}
+function localDaily(n,w){const D=VIEW&&VIEW.daily;if(D&&D.d){const m={},e=D["e"+n]||[];D.d.forEach((k,i)=>{const t=Date.parse(k+"T12:00:00")/1e3;if(t>=w[0]-43200&&t<=w[1]+43200&&e[i]>0)m[k]=e[i]});return m}const m={};for(let i=1;i<N;i++){if(C.ts[i]<w[0]||C.ts[i]>w[1])continue;const dt=C.ts[i]-C.ts[i-1];if(dt<=0||dt>GAP(C.ts[i]))continue;const a=C["w"+n][i-1],b=C["w"+n][i];if(a==null||b==null)continue;const k=dayKey(C.ts[i]);m[k]=(m[k]||0)+(a+b)/2*dt/3.6e6}return m}
 BUILD.energy=function(){
  const p=$("#p-energy");p.innerHTML='<div class="wrap"><div id="e-rg"></div><div id="e-k"></div><div class="card" style="margin-top:14px"><h3>Energy per day <i class="note" style="font-style:normal">measured by this program · and the Smart Life cloud counter (colours: see the chips below)</i></h3><div id="e-c"></div><div class="note" id="e-n"></div></div><h2 class="t">Per-day table</h2><div class="scroll" id="e-t"></div></div>';
  BUILD.energy.rg=rangeBar($("#e-rg"),"energy","30d",()=>REFRESH.energy(),"Daily totals inside this period.");
@@ -1379,7 +1428,7 @@ function cmpStats(a,b){const lo=lower(a),hi=Math.min(N-1,lower(b+1)-1);const o={
  for(let i=lo;i<=hi;i++){const bv=C.b[i];if(bv!=null){o.n++;o.bsum+=bv;o.bmin=o.bmin==null?bv:Math.min(o.bmin,bv);o.bmax=o.bmax==null?bv:Math.max(o.bmax,bv)}
   const dt=i>lo?C.ts[i]-C.ts[i-1]:0;if(dt>0&&dt<=GAP(C.ts[i])){o.span+=dt;if(C.ac[i]===1)o.ac+=dt;for(let n=1;n<=2;n++){const w=C["w"+n]&&C["w"+n][i];if(w!=null)o.kwh[n-1]+=w*dt/3.6e6}}
   for(let n=1;n<=2;n++){const r=C["r"+n];if(r&&i>lo&&r[i]!=null&&r[i-1]!=null&&r[i]!==r[i-1])o.sw[n-1]++;if(C["o"+n]&&C["o"+n][i]===1)o.off[n-1]+=dt>0&&dt<=GAP(C.ts[i])?dt:0}}
- o.avg=o.n?o.bsum/o.n:null;return o}
+ o.avg=o.n?o.bsum/o.n:null;for(let n=1;n<=2;n++)if(C["w"+n])o.kwh[n-1]=kwhRange(n,[a,b]);return o}
 function cmpCurve(a,b,K){const lo=lower(a),hi=Math.min(N-1,lower(b+1)-1),y=new Array(K).fill(null),sum=new Array(K).fill(0),cnt=new Array(K).fill(0),D=Math.max(1,b-a);
  for(let i=lo;i<=hi;i++){const v=C.b[i];if(v==null)continue;const k=Math.min(K-1,Math.floor((C.ts[i]-a)/D*K));sum[k]+=v;cnt[k]++}for(let k=0;k<K;k++)if(cnt[k])y[k]=Math.round(sum[k]/cnt[k]*10)/10;return y}
 function renderCompare(box){const st=BUILD.explorer.st,end=C.ts[N-1],loc=v=>{const d=new Date(v*1e3);return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())+"T"+pad(d.getHours())+":"+pad(d.getMinutes())};
@@ -1389,10 +1438,10 @@ function renderCompare(box){const st=BUILD.explorer.st,end=C.ts[N-1],loc=v=>{con
   '<label class="note">Period A <input type="datetime-local" class="f" id="c-a0" value="'+loc(c.a[0])+'"> – <input type="datetime-local" class="f" id="c-a1" value="'+loc(c.a[1])+'"></label><label class="note">Period B <input type="datetime-local" class="f" id="c-b0" value="'+loc(c.b[0])+'"> – <input type="datetime-local" class="f" id="c-b1" value="'+loc(c.b[1])+'"></label></div><div id="c-t" style="margin-top:12px"></div></div><div class="card"><h3>Battery % over elapsed time <i>A = blue, B = orange</i></h3><div id="c-ch"></div></div>';
  const redo=()=>{const g=id=>Date.parse($(id).value)/1e3;const a0=g("#c-a0"),a1=g("#c-a1"),b0=g("#c-b0"),b1=g("#c-b1");if([a0,a1,b0,b1].every(isFinite)&&a1>a0&&b1>b0){st.cmp={a:[a0,a1],b:[b0,b1],p:""};REFRESH.explorer()}};
  $("#c-p").onchange=e=>{if(e.target.value){setP(e.target.value);REFRESH.explorer()}};["#c-a0","#c-a1","#c-b0","#c-b1"].forEach(id=>$(id).onchange=redo);
- const A=cmpStats(c.a[0],c.a[1]),B=cmpStats(c.b[0],c.b[1]),nm=names(),f1=v=>v==null?"–":dec(v,1),pc=(x,y)=>x==null||y==null?"–":(x-y>0?"+":x-y<0?"−":"")+dec(Math.abs(x-y),1);
+ wantView("explorer",c.a);wantView("explorer",c.b);const A=cmpStats(c.a[0],c.a[1]),B=cmpStats(c.b[0],c.b[1]),nm=names(),f1=v=>v==null?"–":dec(v,1),pc=(x,y)=>x==null||y==null?"–":(x-y>0?"+":x-y<0?"−":"")+dec(Math.abs(x-y),1);
  const acp=o=>o.span?o.ac/o.span*100:null,hh=o=>o.span/3600;
  const row=(l,a,b,d,tip)=>'<tr><td'+tipA(tip)+'>'+l+'</td><td>'+a+'</td><td>'+b+'</td><td>'+d+'</td></tr>';
- let h='<table><tr><th></th><th>Period A</th><th>Period B</th><th>A − B</th></tr>'+row("Samples",A.n,B.n,A.n-B.n,"Number of battery readings in each period.")+
+ let h='<table><tr><th></th><th>Period A</th><th>Period B</th><th>A − B</th></tr>'+
   row("Battery average",f1(A.avg)+" %",f1(B.avg)+" %",pc(A.avg,B.avg)+" %","Mean battery percentage.")+row("Battery lowest",A.bmin==null?"–":A.bmin+" %",B.bmin==null?"–":B.bmin+" %",A.bmin==null||B.bmin==null?"–":(A.bmin-B.bmin)+" %","Deepest discharge reached.")+row("Battery highest",A.bmax==null?"–":A.bmax+" %",B.bmax==null?"–":B.bmax+" %",A.bmax==null||B.bmax==null?"–":(A.bmax-B.bmax)+" %","Highest charge reached.")+
   row("Time on AC power",f1(acp(A))+" %",f1(acp(B))+" %",pc(acp(A),acp(B))+" %","Share of recorded time the laptop was on AC.")+row("Recorded time",dec(hh(A),1)+" h",dec(hh(B),1)+" h",pc(hh(A),hh(B))+" h","Time covered by readings (gaps over 3 intervals are not counted).");
  for(let n=1;n<=2;n++){if(!hasPlug(n))continue;h+=row(esc(nm[n-1])+" energy",dec(A.kwh[n-1],3)+" kWh",dec(B.kwh[n-1],3)+" kWh",(A.kwh[n-1]-B.kwh[n-1]>=0?"+":"−")+dec(Math.abs(A.kwh[n-1]-B.kwh[n-1]),3)+" kWh","Energy measured locally by the plug (power × time).")+row(esc(nm[n-1])+" switch changes",A.sw[n-1],B.sw[n-1],A.sw[n-1]-B.sw[n-1],"How many times the relay changed state.")+row(esc(nm[n-1])+" unreachable",dur(Math.round(A.off[n-1]/60)),dur(Math.round(B.off[n-1]/60)),"","Time the plug could not be reached.")}
@@ -1406,7 +1455,7 @@ REFRESH.explorer=function(){
   const r=C["r"+n];if(r)for(let i=lo+1;i<=hi;i++)if(r[i]!==null&&r[i-1]!==null&&r[i]!==r[i-1]){const m={t:C.ts[i],color:r[i]?"--on":"--off"};marks.push(m);MN[n].push(m)}});
  const bs={y:sl("b"),color:"--b",unit:"%",label:"Battery",dec:0,step:true};
  const ws=[];[1,2].forEach(n=>{if(metered(n))ws.push({y:sl("w"+n),color:n===1?"--w1":"--w2",unit:"W",label:nm[n-1]+" power"})});
- const card=(t,o)=>{const c=document.createElement("div");c.className="card";c.style.marginBottom="12px";c.innerHTML="<h3>"+t+"</h3>";box.appendChild(c);mkChart(c,Object.assign({x,gap:GAPMAX,bands,marks,group:"explorer"},o))};
+ const card=(t,o)=>{const c=document.createElement("div");c.className="card";c.style.marginBottom="12px";c.innerHTML="<h3>"+t+"</h3>";box.appendChild(c);mkChart(c,Object.assign({x,gap:GAP,bands,marks,group:"explorer"},o))};
  if(st.mode==="over")card("Battery % with plug power and relay switches",{key:"x_over",explain:"Battery percentage (left axis) over plug power in watts (right axis) with relay switches marked as vertical dashed lines (green ON, red OFF). Look for a power change right after a switch, or a battery rise after the charger plug turns ON.",h:420,ymin:0,series:[Object.assign({},bs,{axis:0}),...ws.map(s=>Object.assign({},s,{axis:1}))]});
  else{/* v2.4 order: battery, then the CHARGER plug right under it (cause and effect), then the other plug(s) */
   const cp=+(BOOT.config["SMART_CHARGING_AUTOMATION.target_plug"]||1),order=[cp,3-cp].filter(n=>hasPlug(n));

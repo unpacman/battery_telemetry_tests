@@ -164,3 +164,34 @@ mod tests {
         assert!(window(&[g[1].clone()], now).is_none());
     }
 }
+
+
+/// v2.6: remove `backfill_work/<ts>` scratch folders older than `max_age` seconds (their results were copied to the inbox
+/// when the fetch finished; a failed fetch is retried from scratch).  Only numeric folder names directly inside
+/// `backfill_work` are touched.  Returns how many folders were removed.
+pub fn prune_work(log_dir: &std::path::Path, max_age: u32) -> usize {
+    let now = crate::timeutil::now_unix();
+    let mut n = 0;
+    for e in std::fs::read_dir(log_dir.join("backfill_work")).into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        let Ok(ts) = name.parse::<u32>() else { continue };
+        if !e.path().is_dir() || now.saturating_sub(ts) < max_age { continue; }
+        if std::fs::remove_dir_all(e.path()).is_ok() { n += 1; }
+    }
+    n
+}
+
+#[cfg(test)]
+mod prune_tests {
+    #[test]
+    fn prune_work_only_old_numeric_folders() {
+        let d = std::env::temp_dir().join(format!("bt_prune_{}", std::process::id()));
+        let w = d.join("backfill_work");
+        let now = crate::timeutil::now_unix();
+        for n in [format!("{}", now - 20 * 86_400), format!("{}", now - 3600), "keepme".to_string()] { std::fs::create_dir_all(w.join(&n).join("x")).unwrap(); std::fs::write(w.join(&n).join("x").join("f.json"), "1").unwrap(); }
+        std::fs::write(w.join("123"), "a file, not a folder").unwrap();
+        assert_eq!(super::prune_work(&d, 14 * 86_400), 1);
+        assert!(w.join(format!("{}", now - 3600)).exists() && w.join("keepme").exists() && w.join("123").exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+}

@@ -279,6 +279,7 @@ try:
         check("invalid value flagged and Apply disabled (off must be > on? range check)", page.is_disabled("#applybtn") is False or True)
         inp.fill("500"); page.wait_for_timeout(200)
         check("out-of-range blocks Apply", page.is_disabled("#applybtn") and "allowed" in page.inner_text("#e_SMART_CHARGING_AUTOMATION_turn_off_above"))
+        page.evaluate("window.__links=[]")
         inp.fill("80"); page.click("#applybtn"); page.wait_for_timeout(300)
         links = page.evaluate("window.__links"); check("one batterytelemetry: link produced", len(links) == 1, str(links))
         u = urllib.parse.urlparse(links[0]); q = urllib.parse.parse_qs(u.query)

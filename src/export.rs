@@ -208,6 +208,189 @@ pub fn to_csv(rows: &[Row]) -> String {
     o
 }
 
+
+// ═══════════════════════ v2.6: per-session view data (loaded by the page only when used) ═══════════════════════
+//
+// The page embeds an OVERVIEW of all history (bucket averages that keep every state change, plus the newest days at full
+// resolution).  Full-resolution months are written as small script files into `<export dir>\view\` only for the
+// dashboard run that needs them: when the page is opened the folder is emptied and a new session id is drawn; the page
+// asks for further months through a `batterytelemetry://view?...` link (battery_tray.exe → `battery_telemetry.exe view`).
+// Nothing in `view\` is kept: the next dashboard run, or the service after 24 h, removes it.
+
+pub const VIEW_DIR: &str = "view";
+pub const VIEW_KINDS: [&str; 2] = ["hist", "hw"];
+/// days at the newest end that the overview keeps at full resolution
+pub const OV_FULL_DAYS: u32 = 3;
+pub const OV_TARGET_ROWS: u64 = 40_000;
+
+pub fn view_dir(cfg: &Config) -> std::path::PathBuf { cfg.export_dir.join(VIEW_DIR) }
+
+fn is_view_file(n: &str) -> bool { n == "session.txt" || (n.ends_with(".js") && (n.contains("_hist_") || n.contains("_hw_"))) || n.ends_with(".js.part") }
+
+/// Remove the files of earlier dashboard runs (only files this feature writes; anything else in the folder stays).
+pub fn view_clear(dir: &Path, older_than: Option<u32>) -> usize {
+    let now = crate::timeutil::now_unix() as u64;
+    let mut n = 0;
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        if !is_view_file(&name) { continue; }
+        if let Some(age) = older_than {
+            let m = e.metadata().ok().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
+            if now.saturating_sub(m) < age as u64 { continue; }
+        }
+        if std::fs::remove_file(e.path()).is_ok() { n += 1; }
+    }
+    n
+}
+
+/// A new session: empty the view folder and record the id the page will use.
+pub fn view_new_session(cfg: &Config) -> String {
+    let dir = view_dir(cfg);
+    let _ = std::fs::create_dir_all(&dir);
+    view_clear(&dir, None);
+    let b: [u8; 8] = crate::tuya::random_bytes();
+    let sid: String = b.iter().map(|x| format!("{x:02x}")).collect();
+    let _ = std::fs::write(dir.join("session.txt"), &sid);
+    sid
+}
+
+pub fn view_session(cfg: &Config) -> Option<String> {
+    std::fs::read_to_string(view_dir(cfg).join("session.txt")).ok().map(|s| s.trim().to_string()).filter(|s| s.len() == 16 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+pub fn view_file(sid: &str, kind: &str, ym: &str) -> String { format!("{sid}_{kind}_{ym}.js") }
+
+/// `2026_12` / `2026-12` → `2026_12` (validated).
+pub fn norm_month(m: &str) -> Option<String> {
+    let m = m.replace('-', "_");
+    let ok = m.len() == 7 && m.as_bytes()[4] == b'_' && m[..4].parse::<u32>().map_or(false, |y| (2000..2200).contains(&y)) && m[5..].parse::<u32>().map_or(false, |x| (1..=12).contains(&x));
+    ok.then_some(m)
+}
+
+fn cols_json(rows: &[Row]) -> String {
+    let mut o = String::with_capacity(rows.len() * 70 + 64);
+    o.push('{');
+    push_col(&mut o, "ts", rows.iter().map(|r| r.ts.to_string()), false);
+    push_col(&mut o, "b", rows.iter().map(|r| if r.have_batt { r.batt.to_string() } else { "null".into() }), false);
+    push_col(&mut o, "ac", rows.iter().map(|r| (r.ac as u8).to_string()), false);
+    push_col(&mut o, "ch", rows.iter().map(|r| (r.charging as u8).to_string()), false);
+    for i in 0..2 {
+        let n = i + 1;
+        let on = |r: &Row| r.plug[i].have && !r.plug[i].offline;
+        push_col(&mut o, &format!("r{n}"), rows.iter().map(|r| if r.plug[i].have { (r.plug[i].relay as u8).to_string() } else { "null".into() }), false);
+        push_col(&mut o, &format!("o{n}"), rows.iter().map(|r| if r.plug[i].have { (r.plug[i].offline as u8).to_string() } else { "null".into() }), false);
+        push_col(&mut o, &format!("w{n}"), rows.iter().map(|r| opt_num(on(r) && r.plug[i].p_dw != NA, r.plug[i].p_dw as f64 / 10.0, 1)), false);
+        push_col(&mut o, &format!("v{n}"), rows.iter().map(|r| opt_num(on(r) && r.plug[i].v_dv != NA, r.plug[i].v_dv as f64 / 10.0, 1)), false);
+        push_col(&mut o, &format!("i{n}"), rows.iter().map(|r| opt_num(on(r) && r.plug[i].i_ma != NA, r.plug[i].i_ma as f64, 0)), i == 1);
+    }
+    o.push('}');
+    o
+}
+
+/// Write one month of one kind for session `sid`.  Returns the number of records written.
+pub fn view_write(cfg: &Config, sid: &str, kind: &str, ym: &str) -> std::io::Result<usize> {
+    let dir = view_dir(cfg);
+    std::fs::create_dir_all(&dir)?;
+    let (n, body) = match kind {
+        "hist" => { let rows = load(&cfg.log_dir, &[ym.to_string()]); (rows.len(), cols_json(&rows)) }
+        "hw" => { let (n, j) = crate::hw::month_json(&cfg.log_dir, ym); (n, j) }
+        _ => return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "unknown kind")),
+    };
+    let js = format!("window.BT_VIEW&&window.BT_VIEW({},{},{},{});\n", serde_json::json!(sid), serde_json::json!(kind), serde_json::json!(ym.replace('_', "-")), body.replace('<', "\\u003c"));
+    let path = dir.join(view_file(sid, kind, ym));
+    let part = path.with_extension("js.part");
+    std::fs::write(&part, js)?;
+    std::fs::rename(&part, &path)?;
+    Ok(n)
+}
+
+/// Bucket averages that keep every state change (relay, offline, AC, charging, plug presence): rows older than
+/// `full_from` become one row per `bucket` seconds (average power / voltage / current, last battery %), newer rows stay.
+#[derive(Default)]
+struct OvAcc { r: Option<Row>, bucket: u32, n: [u32; 2], p: [f64; 2], v: [f64; 2], i: [f64; 2], np: [u32; 2], nv: [u32; 2], ni: [u32; 2] }
+impl OvAcc {
+    fn sig(r: &Row) -> (bool, bool, bool, bool, bool, bool, bool, bool, bool) { (r.ac, r.charging, r.have_batt, r.plug[0].have, r.plug[0].relay, r.plug[0].offline, r.plug[1].have, r.plug[1].relay, r.plug[1].offline) }
+    fn flush(&mut self, out: &mut Vec<Row>) {
+        if let Some(mut r) = self.r.take() {
+            for k in 0..2 {
+                if self.np[k] > 0 { r.plug[k].p_dw = (self.p[k] / self.np[k] as f64).round().min(65_534.0) as u16; }
+                if self.nv[k] > 0 { r.plug[k].v_dv = (self.v[k] / self.nv[k] as f64).round().min(65_534.0) as u16; }
+                if self.ni[k] > 0 { r.plug[k].i_ma = (self.i[k] / self.ni[k] as f64).round().min(65_534.0) as u16; }
+            }
+            out.push(r);
+        }
+        *self = OvAcc { bucket: self.bucket, ..Default::default() };
+    }
+    fn push(&mut self, row: &Row, bucket: u32, out: &mut Vec<Row>) {
+        let b = row.ts / bucket;
+        let same = self.r.map_or(false, |r| r.ts / bucket == b && Self::sig(&r) == Self::sig(row));
+        if !same { self.flush(out); self.r = Some(*row); }
+        let r = self.r.as_mut().unwrap();
+        r.batt = row.batt; r.have_batt = row.have_batt; r.saver = row.saver;
+        for k in 0..2 {
+            let pc = &row.plug[k];
+            if pc.have && !pc.offline {
+                if pc.p_dw != NA { self.p[k] += pc.p_dw as f64; self.np[k] += 1; }
+                if pc.v_dv != NA { self.v[k] += pc.v_dv as f64; self.nv[k] += 1; }
+                if pc.i_ma != NA { self.i[k] += pc.i_ma as f64; self.ni[k] += 1; }
+            }
+            self.n[k] += 1;
+            r.plug[k].e_wh = pc.e_wh;
+        }
+    }
+}
+
+/// What the page gets about the whole history.
+pub struct Overview { pub rows: Vec<Row>, pub bucket: u32, pub full_from: u32, pub total: usize, pub months: Vec<(String, u32, u32, usize)>, pub daily: String }
+
+/// One pass over every month, one month in memory at a time.
+pub fn overview(cfg: &Config) -> Overview {
+    let months = all_months(&cfg.log_dir);
+    let now = crate::timeutil::now_unix();
+    let first = months.first().and_then(|m| Some((m[..4].parse::<i64>().ok()?, m[5..].parse::<i64>().ok()?)));
+    let span = first.map(|(y, mo)| { let (cy, cm) = { let c = local_civil(now); (c.year as i64, c.month as i64) }; ((cy - y) * 12 + cm - mo + 1).max(1) as u64 * 31 * 86_400 }).unwrap_or(86_400);
+    let want = span / OV_TARGET_ROWS;
+    let bucket = [300u32, 600, 900, 1800, 3600, 7200, 10_800, 21_600, 43_200, 86_400].into_iter().find(|b| *b as u64 >= want).unwrap_or(86_400);
+    let full_from = now.saturating_sub(OV_FULL_DAYS * 86_400);
+    let gap = (cfg.poll_secs as u32).max(1) * 3;
+    let mut out = Vec::new();
+    let mut acc = OvAcc::default();
+    let mut meta = vec![];
+    let mut total = 0;
+    // exact per-day energy per plug (same rule as the page: trapezoid between readings at most 3 polls apart)
+    let mut daily: BTreeMap<String, [f64; 2]> = BTreeMap::new();
+    let (mut day_key, mut day_end) = (String::new(), 0u32);
+    let mut prev: Option<Row> = None;
+    for m in &months {
+        let rows = load(&cfg.log_dir, std::slice::from_ref(m));
+        if rows.is_empty() { continue; }
+        total += rows.len();
+        meta.push((m.clone(), rows[0].ts, rows[rows.len() - 1].ts, rows.len()));
+        for r in &rows {
+            if r.ts >= day_end {
+                let c = local_civil(r.ts);
+                day_key = format!("{:04}-{:02}-{:02}", c.year, c.month, c.day);
+                day_end = r.ts + 86_400 - (c.hour * 3600 + c.min * 60 + c.sec);
+            }
+            if let Some(p) = prev {
+                let dt = r.ts.saturating_sub(p.ts);
+                if dt > 0 && dt <= gap {
+                    for k in 0..2 {
+                        let ok = |x: &Row| x.plug[k].have && !x.plug[k].offline && x.plug[k].p_dw != NA;
+                        if ok(&p) && ok(r) { daily.entry(day_key.clone()).or_default()[k] += (p.plug[k].p_dw as f64 + r.plug[k].p_dw as f64) / 20.0 * dt as f64 / 3.6e6; }
+                    }
+                }
+            }
+            prev = Some(*r);
+            if r.ts >= full_from { acc.flush(&mut out); out.push(*r); } else { acc.push(r, bucket, &mut out); }
+        }
+    }
+    acc.flush(&mut out);
+    let d = format!("{{\"d\":{},\"e1\":[{}],\"e2\":[{}]}}", serde_json::json!(daily.keys().collect::<Vec<_>>()),
+        daily.values().map(|v| format!("{:.5}", v[0])).collect::<Vec<_>>().join(","), daily.values().map(|v| format!("{:.5}", v[1])).collect::<Vec<_>>().join(","));
+    Overview { rows: out, bucket, full_from, total, months: meta, daily: d }
+}
+
 /// The dashboard single-page app (assets/dashboard.html): tabs Overview, Battery, Plugs, Energy,
 /// Cloud history, Explorer and Settings.  See DEVELOPER.md "Dashboard" for the data contract.
 pub const DASHBOARD_TEMPLATE: &str = include_str!("../assets/dashboard.html");
@@ -235,6 +418,29 @@ pub struct DashOpts {
 /// Build the self-contained HTML page.
 pub fn dashboard_html(rows: &[Row], cfg: &Config, opts: &DashOpts) -> String {
     let (thin_rows, thin_info) = thin(rows, DASH_MAX_ROWS);
+    page(to_json_with(&thin_rows, cfg, thin_info), "null".into(), cfg, opts)
+}
+
+/// v2.6: the page for one dashboard run: overview embedded, full-resolution months on request (see `view_*`).
+/// The newest month of each kind is written right away (most views look at recent days).
+pub fn dashboard_session(cfg: &Config, opts: &DashOpts) -> (String, usize) {
+    let ov = overview(cfg);
+    let sid = view_new_session(cfg);
+    let hwm = crate::hw::months(&cfg.log_dir);
+    let mut pre = vec![];
+    if let Some(m) = ov.months.last() { if view_write(cfg, &sid, "hist", &m.0).is_ok() { pre.push(format!("hist:{}", m.0.replace('_', "-"))); } }
+    if let Some(m) = hwm.last() { if view_write(cfg, &sid, "hw", &m.0).is_ok() { pre.push(format!("hw:{}", m.0.replace('_', "-"))); } }
+    let mut hist = to_json_with(&ov.rows, cfg, None);
+    // meta.ov describes the overview resolution (replaces v2.5's meta.thin)
+    let ovm = format!(",\"ov\":{{\"bucket\":{},\"full_from\":{},\"total\":{}}}", ov.bucket, ov.full_from, ov.total);
+    if let Some(i) = hist.find(",\"generated\":") { let j = hist[i + 1..].find(|c: char| c == ',' || c == '}').map(|k| i + 1 + k).unwrap_or(i); hist.insert_str(j, &ovm); }
+    let mj = |v: &[(String, u32, u32, usize)]| serde_json::Value::Array(v.iter().map(|m| serde_json::json!([m.0.replace('_', "-"), m.1, m.2, m.3])).collect());
+    let view = format!("{{\"sid\":{},\"base\":{},\"hist\":{},\"hw\":{},\"pre\":{},\"daily\":{}}}", serde_json::json!(sid),
+        serde_json::json!(file_url(&view_dir(cfg)) + "/"), mj(&ov.months), mj(&hwm), serde_json::json!(pre), ov.daily);
+    (page(hist, view, cfg, opts), ov.total)
+}
+
+fn page(hist: String, view: String, cfg: &Config, opts: &DashOpts) -> String {
     let cloud = crate::cloud::load_all(&cfg.log_dir);
     let cloud_json = crate::cloud::to_dashboard_json(&cloud, 60, 5000);
     // v2.5: the battery-health analysis as of page generation; the page refreshes it from health.js when it changes
@@ -242,8 +448,8 @@ pub fn dashboard_html(rows: &[Row], cfg: &Config, opts: &DashOpts) -> String {
         if cfg.battery_enabled { crate::battery::read_detail().filter(|d| d.full_mwh.is_some()) } else { None }.as_ref()).to_string();
     let exe_dir = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.to_path_buf())).unwrap_or_default();
     let boot = format!(
-        "{{\"history\":{},\"cloud\":{},\"health\":{},\"hw\":{},\"hwinfo\":{},\"schema\":{},\"config\":{},\"liveUrl\":{},\"trayUrl\":{},\"healthUrl\":{},\"logDir\":{},\"exportDir\":{},\"exeDir\":{},\"tab\":{},\"version\":{}}}",
-        to_json_with(&thin_rows, cfg, thin_info), cloud_json, health_json, crate::hw::dashboard_json(&cfg.log_dir, crate::timeutil::now_unix()), crate::hw::info_json(cfg), crate::settings::schema_json(), crate::live::Live::settings_snapshot(cfg),
+        "{{\"history\":{},\"view\":{},\"cloud\":{},\"health\":{},\"hw\":{},\"hwinfo\":{},\"schema\":{},\"config\":{},\"liveUrl\":{},\"trayUrl\":{},\"healthUrl\":{},\"logDir\":{},\"exportDir\":{},\"exeDir\":{},\"tab\":{},\"version\":{}}}",
+        hist, view, cloud_json, health_json, crate::hw::dashboard_json(&cfg.log_dir, crate::timeutil::now_unix()), crate::hw::info_json(cfg), crate::settings::schema_json(), crate::live::Live::settings_snapshot(cfg),
         serde_json::json!(file_url(&cfg.log_dir.join("live.js"))), serde_json::json!(file_url(&cfg.log_dir.join("control").join("tray_live.js"))), serde_json::json!(file_url(&cfg.log_dir.join(crate::health::REPORT_JS))),
         serde_json::json!(cfg.log_dir.display().to_string()), serde_json::json!(cfg.export_dir.display().to_string()),
         serde_json::json!(exe_dir.display().to_string()), serde_json::json!(opts.tab), serde_json::json!(env!("CARGO_PKG_VERSION")),

@@ -6,9 +6,9 @@
 //!   the platform's Energy Metering Interface).  Present on many Intel laptops with recent Windows builds; absent on
 //!   others — `probe()` says which.  No kernel driver is loaded by this app.
 //!
-//! Everything is optional: missing libraries or counters simply yield None.  On Optimus laptops, querying a sleeping
-//! NVIDIA GPU can wake it, so the hw thread only uses NVML when Open Hardware Monitor is not already supplying GPU data
-//! (`[TELEMETRY] native_gpu = auto`) unless told otherwise.
+//! Everything is optional: missing libraries or counters simply yield None.  Native values are preferred; Open Hardware
+//! Monitor fills the gaps (hw::merge_latest / merge_minute).  On Optimus laptops, querying a sleeping NVIDIA GPU can wake
+//! it, so with `[TELEMETRY] native_gpu = auto` NVML is polled only on AC power or while Open Hardware Monitor runs.
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct GpuNow { pub power_w: Option<f32>, pub load: Option<f32>, pub temp: Option<f32> }

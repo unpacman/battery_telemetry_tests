@@ -1457,9 +1457,6 @@ impl Engine {
     }
 
     fn maybe_archive(&mut self, cfg: &Config) {
-        if !cfg.archive.auto_archive {
-            return;
-        }
         let due = match self.last_archive {
             None => self.started.elapsed() > Duration::from_secs(120),
             Some(t) => t.elapsed() > Duration::from_secs(24 * 3600),
@@ -1470,7 +1467,11 @@ impl Engine {
         self.last_archive = Some(Instant::now());
         let cfg = cfg.clone();
         let _ = std::thread::Builder::new().name("archive".into()).stack_size(512 * 1024).spawn(move || {
-            crate::archive::run(&cfg, false);
+            // v2.6 housekeeping (daily): leftovers of earlier dashboard runs and of cloud-history fetches
+            let v = crate::export::view_clear(&crate::export::view_dir(&cfg), Some(24 * 3600));
+            let w = crate::backfill::prune_work(&cfg.log_dir, 14 * 86_400);
+            if v + w > 0 { log_info!("Housekeeping: removed {v} old dashboard view file(s) and {w} old cloud-fetch scratch folder(s)"); }
+            if cfg.archive.auto_archive { crate::archive::run(&cfg, false); }
         });
     }
 }

@@ -223,6 +223,31 @@ pub fn link_rest(url: &str) -> Option<String> {
     Some(format!("{}{tail}", head.trim_end_matches('/').to_ascii_lowercase()))
 }
 
+/// v2.6 `batterytelemetry://view?s=<session>&k=hist|hw&m=2026-10,2026-11` — the dashboard asks for full-resolution months
+/// of its own session.  No token: the link can only make `battery_telemetry.exe view` write at most 4 month files of the
+/// current session into the export folder (anything else is refused), and it changes no setting.
+/// Returns (session, kind, months as YYYY-MM).
+pub fn parse_view(url: &str) -> Option<Result<(String, String, Vec<String>), String>> {
+    let rest = link_rest(url)?;
+    let q = rest.strip_prefix("view?")?.to_string();
+    if url.len() > 300 { return Some(Err("request too long".into())); }
+    let (mut sid, mut kind, mut months) = (String::new(), String::new(), vec![]);
+    for part in q.split('&').filter(|p| !p.is_empty()) {
+        let (k, v) = part.split_once('=').unwrap_or((part, ""));
+        match k {
+            "s" => sid = v.to_string(),
+            "k" => kind = v.to_string(),
+            "m" => months = v.split(|c| c == ',' || c == '+' || c == ' ').filter(|x| !x.is_empty()).map(|x| x.replace("%2C", ",")).flat_map(|x| x.split(',').map(String::from).collect::<Vec<_>>()).collect(),
+            _ => return Some(Err("unknown field in view link".into())),
+        }
+    }
+    if sid.len() != 16 || !sid.bytes().all(|b| b.is_ascii_hexdigit()) { return Some(Err("bad session".into())); }
+    if kind != "hist" && kind != "hw" { return Some(Err("bad kind".into())); }
+    let ok = |m: &str| m.len() == 7 && m.as_bytes()[4] == b'-' && m[..4].parse::<u32>().map_or(false, |y| (2000..2200).contains(&y)) && m[5..].parse::<u32>().map_or(false, |x| (1..=12).contains(&x));
+    if months.is_empty() || months.len() > 4 || !months.iter().all(|m| ok(m)) { return Some(Err("bad months".into())); }
+    Some(Ok((sid.to_ascii_lowercase(), kind, months)))
+}
+
 pub fn parse_action(url: &str) -> Option<Result<(String, Action), String>> {
     let url = url.trim().trim_matches('"');
     let rest = link_rest(url)?;
@@ -364,5 +389,18 @@ mod tests {
         let many: String = (0..60).map(|i| format!("&s=DAEMON.log_level%3Dinfo{i}")).collect();
         assert!(parse_url(&format!("batterytelemetry://apply?n=0123456789abcdef0123&id=1{many}")).is_err());
         assert!(parse_url(&"a".repeat(MAX_URL + 1)).is_err());
+    }
+
+    #[test]
+    fn view_links_are_strict() {
+        let ok = parse_view("batterytelemetry://view?s=0123456789abcdef&k=hist&m=2026-10,2026-11").unwrap().unwrap();
+        assert_eq!(ok, ("0123456789abcdef".into(), "hist".into(), vec!["2026-10".into(), "2026-11".into()]));
+        assert!(parse_view("batterytelemetry:view/?s=0123456789ABCDEF&k=hw&m=2026-12").unwrap().is_ok());
+        for bad in ["batterytelemetry://view?s=xyz&k=hist&m=2026-10", "batterytelemetry://view?s=0123456789abcdef&k=cfg&m=2026-10",
+                    "batterytelemetry://view?s=0123456789abcdef&k=hist&m=2026-13", "batterytelemetry://view?s=0123456789abcdef&k=hist&m=2026-01,2026-02,2026-03,2026-04,2026-05",
+                    "batterytelemetry://view?s=0123456789abcdef&k=hist&m=..\\x", "batterytelemetry://view?s=0123456789abcdef&k=hist&m=2026-10&x=1"] {
+            assert!(parse_view(bad).unwrap().is_err(), "{bad}");
+        }
+        assert!(parse_view("batterytelemetry://apply?n=1").is_none());
     }
 }
