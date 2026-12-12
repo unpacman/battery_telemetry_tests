@@ -1,37 +1,39 @@
-# Battery Telemetry v2.4 — handoff (state at the end of the 2026-12-10 session)
+# Battery Telemetry — handoff (state after v2.6.0, 2026-12-12)
 
-**Repo:** github.com/unpacman/battery_telemetry_tests (private, SHA-256 object format → CI uses a manual `git clone`, not
-`actions/checkout`). Branches: `main` = untouched v2.3.0 baseline · `baseline/v2.3.0` = same (tags cannot be pushed through
-the session proxy) · `dev` = all v2.4 work · `release/v2.4.0` = release trigger (publish job → `dist` branch + GitHub Release).
+**Repo:** github.com/unpacman/battery_telemetry_tests (public; SHA-256 object format → CI uses a manual `git clone`).
+Branches: `main` = `dev` = `v26` = latest (v2.6.0 + report) · `release/vX.Y.Z` = release triggers (publish job →
+`dist` branch + GitHub Release) · `dist` = published zips with provenance.
 
-**Where things are:** source `src/` · dashboard `assets/dashboard.html` · updater `scripts/Update-BatteryTelemetry.ps1`
-(+ `Update.cmd`) · packaging `scripts/package.ps1` (exactly 11 files) · CI `.github/workflows/ci.yml` · Windows real-SCM
-test `tests/windows_upgrade_test.ps1` · e2e `tests/*.py` (mock plug `tests/tuya_mock.py`).
+**Installed on the user's PC:** v2.6.0 (updated 2026-12-12 13:45 IST from the personal package; backup of 2.5.0 in
+`C:\ProgramData\BatteryTelemetry\backups\20261212_134548_v2.5.0`). Program `C:\Program Files\BatteryTelemetry`,
+data `D:\Files\Tools\BatteryTelemetry\{logs,exports,archives}`, Open Hardware Monitor
+`D:\Files\Tools\openhardwaremonitor-v0.9.6\OpenHardwareMonitor` (incl. OpenHardwareMonitor.zip, 532 days).
 
-**Constraints (user):** never build/test on the user's PC (failing disk) · never touch `C:\Program Files\BatteryTelemetry`
-except through the documented update · real plugs 192.168.1.25 / .13 never contacted by tests · local keys never committed
-(repo `config.ini` has placeholders; unit-test fixtures use fake keys).
+**Where things are:** source `src/` (v2.6 additions: `hw.rs` laptop telemetry/flow, `hwnative.rs` NVML + Energy Meter,
+`export.rs` view_* on-demand data) · dashboard `assets/dashboard.html` · updater `scripts/Update-BatteryTelemetry.ps1`
+· CI `.github/workflows/ci.yml` · e2e `tests/*.py` (`e2e_hw.py`, `e2e_view.py` new) · reports `review/`.
 
-**Proxy facts:** Actions runs/jobs/job-logs readable via `gh api`; artifact zips are NOT downloadable (blob host blocked) →
-the publish job pushes the tested zip to the `dist` branch, which `git fetch` can read. Tag pushes are refused.
+**Constraints (user):** never build/test on the user's PC (failing disk) · never touch the installed program except
+through the updater · no secrets in the repo or public zips; personal zips (real config) only to the project's
+`release` folder, never pushed · conserve Claude usage: builds and tests on GitHub runners.
 
-## Done (see CHANGELOG.md 2.4.0 for the user-facing list)
-F-01 `--version` started the daemon · F-02/F-03 engine I/O split (disk/ctl/logwriter threads, deadline-bounded polls) ·
-Always-On supervisor `keepon.rs` · keep_on default ON for the non-charger plug + `config migrate` · charger polled at once on a
-threshold crossing · F-04 dashboard Apply (link parsing, exe forwarding with null stdio, stale HKCU association removal,
-`apply_last.txt`) · updater/rollback · 11-file package · dashboard UX (health strip, scrollbars, normalised wheel, Explorer
-order, history bar + rebuild action, grouped bars, alerts grouping, disk-friendly live polling).
+**Proxy facts:** run/job logs readable via `gh api`; artifact zips are NOT downloadable → published zips are read from
+the `dist` branch; Windows dashboard screenshots are printed base64 into the windows job log (`B64|name|chunk`).
+Tag pushes and release/tag/settings API writes are refused.
 
-## Verification evidence
-* Windows runner (real SCM, Windows PowerShell 5.1): `windows_upgrade_test.ps1` — install 2.3.0 service → update → Always-On
-  restore / power-cut / crash-restart / intentional stop / holds → dashboard link via the Windows shell → rollback → forced
-  auto-rollback → final update. Idle CPU 2.3.0 ≈ 140 ms/min vs 2.4.0 ≈ 47 ms/min (60 s samples, mock plugs).
-* Linux runner: all 18 e2e suites against the real daemon + mock plugs; dashboard Playwright suite 127 checks.
-* Unit tests: 152 + 25 (Windows-native and Linux).
+## Personal package
+`/home/claude/work/personal_zip.py <ci zip> <user config> <linux debug exe of same commit> <out>`: user's config,
+migrated, [TELEMETRY] set to: explicit OHM folder, `archive_ohm = true`, `archive_delete_originals = true`. The
+updater passes `--sections-from <package config.ini>` for PERSONAL packages, so missing sections arrive with the
+user's choices; the installed config.ini is never replaced.
 
-## Not verifiable off the user's laptop
-Real plugs and Wi-Fi/repeater behaviour, real hibernate/resume, the failing drive itself, tray rendering/DPI, SmartScreen.
+## Not verifiable off the laptop
+NVML / Energy Meter on the real hardware, the full OHM zip import, tray menu theming, browser prompt for
+`batterytelemetry://view` links, first OHM archive (February 2027).
+
+## Open
+- Optional for the user: delete the old v2.4.0 GitHub release and tag (pre-scrub history).
 
 ## If resuming
-Read this file and `git log --oneline -30` on `dev`; check the latest CI run with
-`gh api repos/unpacman/battery_telemetry_tests/actions/runs --jq '.workflow_runs[0]'`.
+Read this file, `review/RELEASE_REPORT_v2.6.0.md`, `CHANGELOG.md`, and `git log --oneline -30`; check CI with
+`gh run list -R unpacman/battery_telemetry_tests -L 5`.

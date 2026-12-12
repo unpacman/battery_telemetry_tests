@@ -29,10 +29,10 @@ Everything is backed up first, and a failed update **puts the old version back b
 
 ### What you need
 
-* The release folder **`BatteryTelemetry_v2.4.0`** (from the ZIP `BatteryTelemetry_v2.4.0.zip`).
+* The release folder **`BatteryTelemetry_v2.6.0`** (from `BatteryTelemetry_v2.6.0.zip`, or your personal `BatteryTelemetry_v2.6.0_PERSONAL.zip`, which also carries your own settings).
   Where to get it:
   * it was copied for you to `D:\Files\Test Bench\claude-sessions\my_claude_workshop\battery_telemetry_system\release\`, **or**
-  * GitHub → `unpacman/battery_telemetry_tests` → **Releases** → `v2.4.0` → `BatteryTelemetry_v2.4.0.zip`.
+  * GitHub → `unpacman/battery_telemetry_tests` → **Releases** → `v2.6.0` → `BatteryTelemetry_v2.6.0.zip` (public zip: placeholders instead of your plug keys).
 * Administrator rights (Windows asks once).
 * Nothing else: no Python, no compiler, no command line.
 
@@ -40,19 +40,19 @@ Everything is backed up first, and a failed update **puts the old version back b
 
 | Kept exactly as it is | Changed |
 |---|---|
-| `config.ini` (all your settings, plug keys, IPs) — it is **never replaced**; at most one line `keep_on = true` is **added** to the Always-On Socket's section if it is missing (a copy of the old file stays as `config.ini.bak`). | `battery_telemetry.exe`, `battery_tray.exe` |
+| `config.ini` (all your settings, plug keys, IPs) — it is **never replaced**. Only missing parts are **added**: `keep_on = true` for the Always-On Socket, and the `[TELEMETRY]` section (from a personal package: your own choices; otherwise the defaults). A copy of the old file stays as `config.ini.bak`. | `battery_telemetry.exe`, `battery_tray.exe` |
 | All data: logs, plug history, imported cloud history, archives, exports in `D:\Files\Tools\BatteryTelemetry` — the update does not touch that folder except reading it. | `BatteryTelemetry_Menu.bat`, `tuya_cloud.py`, the documents |
 | Manual holds, keep-on pause, learned battery-gauge margin, backfill state (`logs\control\*.json`) | New: `Update.cmd`, `Update-BatteryTelemetry.ps1`, `CHANGELOG.md`. Removed (kept in the backup): files older versions left behind that are no longer used — `GEMINI_PROMPT.md`, `*.exe.old`. A leftover `MAINTENANCE` flag is cleared; an old *BatteryGuard* service, if still installed, is stopped and disabled. |
 | Taskbar icon settings (`%APPDATA%\BatteryTelemetry\tray.ini`), saved Tuya cloud credentials | Service registration is refreshed (same name, same start-at-boot, same crash recovery) |
 
-**Backup location:** `C:\ProgramData\BatteryTelemetry\backups\<date_time>_v2.3.0\` — the complete old program folder (including `config.ini`), the control files, your tray settings and a log of the update (`update.log`).
+**Backup location:** `C:\ProgramData\BatteryTelemetry\backups\<date_time>_v<old version>\` — the complete old program folder (including `config.ini`), the control files, your tray settings and a log of the update (`update.log`).
 
 ---
 
 ### Step by step
 
-1. **Unzip.** Right-click `BatteryTelemetry_v2.4.0.zip` → *Extract All…* → choose a normal folder, for example
-   `D:\Files\Tools\BatteryTelemetry_v2.4.0`. Do **not** extract it into `C:\Program Files\BatteryTelemetry` itself.
+1. **Unzip.** Right-click the zip → *Extract All…* → choose a normal folder, for example
+   `D:\Files\Tools\BatteryTelemetry_v2.6.0`. Do **not** extract it into `C:\Program Files\BatteryTelemetry` itself.
 
 2. **Start the update.** Open the extracted folder and double-click **`Update.cmd`** and press **U**. Click **Yes** in the Windows prompt.
    *(If Windows SmartScreen says "Windows protected your PC": More info → Run anyway. The files are unsigned; step 3 of the
@@ -62,13 +62,13 @@ Everything is backed up first, and a failed update **puts the old version back b
    * every package file verified,
    * your installed folder, settings file and data folder,
    * "OK" from the **new** program reading your **existing** `config.ini`,
-   * what the config migration will add (normally `would set SMART_PLUG_2.keep_on = true`, or "nothing to change").
+   * what the config migration will add (for example `would set [TELEMETRY] section added …`, or "nothing to change").
 
    If you answer anything other than Y, nothing is changed.
 
 4. **Wait about a minute.** The window shows steps 4/9 … 9/9: backup → stop → copy → migrate → register and start →
    health check → taskbar icon. It ends with a green line:
-   `Updated 2.3.0 -> 2.4.0.  Backup kept at: C:\ProgramData\BatteryTelemetry\backups\…`
+   `Updated 2.5.0 -> 2.6.0.  Backup kept at: C:\ProgramData\BatteryTelemetry\backups\…`
    Press a key to close the window.
 
    If it ends in red with **"UPDATE FAILED … Rolling back automatically"**, the old version has been put back and started
@@ -77,8 +77,10 @@ Everything is backed up first, and a failed update **puts the old version back b
 ### Checking that everything works (2 minutes)
 
 1. **Taskbar icon** is back. Hover it: battery %, both plugs, and no ⚠ line.
-2. **Dashboard** (tray → *Open dashboard*): the new row of five items at the top of *Overview* should all be green:
-   *Service running · v2.4.0*, *Network ready*, *Charging / On battery …*, ***Always-On Socket protected***, *Data recording OK*.
+   *Step 8/9 may show the plugs as `online=False`: the health check runs seconds after the start, before the plugs have
+   answered. They appear within a minute.*
+2. **Dashboard** (tray → *Open dashboard*): the row of five items on *Live* should all be green:
+   *Service running · v2.6.0*, *Network ready*, *Charging / On battery …*, ***Always-On Socket protected***, *Data recording OK*.
    Hover any item for an explanation.
 3. **Always-On Socket test** (optional, 1 minute): switch the Always-On Socket OFF with its own button or in the Smart Life app.
    Within its poll interval (60 s with your settings) the dashboard item turns amber *"Restoring the Always-On Socket"*
@@ -86,7 +88,10 @@ Everything is backed up first, and a failed update **puts the old version back b
    and `Plug 2 is back ON (keep-on verified; re-checking in 10 s)`.
    *To switch it off on purpose:* tray → the plug's menu → **Hold OFF** (and back to **Automatic** later), or use the plug's
    physical switch as before.
-4. **Status from the menu** (optional): `BatteryTelemetry_Menu.bat` → *Status*.
+4. **Laptop telemetry** (v2.6): about 10 minutes after the start the Open Hardware Monitor history import runs by itself;
+   *Data & archives* shows its progress. On *Data & archives → Manual steps*, copy the `telemetry probe` command into
+   Command Prompt to see which native readings (NVIDIA, Windows Energy Meter) your laptop offers.
+5. **Status from the menu** (optional): `BatteryTelemetry_Menu.bat` → *Status*.
 
 ### Going back to the previous version
 
@@ -178,11 +183,15 @@ Precedence: **command-line flag > environment variable > `config.ini` > default.
 | Logs / live data | `--log-dir` | `BT_LOG_DIR` | `[DAEMON] log_directory` | `logs\` next to the exe |
 | Archives | `--archive-dir` | `BT_ARCHIVE_DIR` | `[ARCHIVAL] archive_directory` | `archives\` |
 | Exports, dashboard, reports | `--export-dir` | `BT_EXPORT_DIR` | `[PATHS] export_directory` | `%USERPROFILE%\BatteryTelemetry_Exports` |
+| Dashboard detail files of the open page | – | – | (inside the export folder) `view\` | replaced at every dashboard open; leftovers removed after a day |
+| Open Hardware Monitor logs (read only) | – | – | `[TELEMETRY] ohm_directory` | `auto` = folder of the running OpenHardwareMonitor.exe |
+| Laptop component history | – | – | (inside the log folder) `hw_YYYY_MM.bin` | ≈1.3 MB per month |
+| Monthly Open Hardware Monitor archives | – | – | `[ARCHIVAL] archive_directory` + `\ohm\` | `OHM_YYYY-MM.7z` |
 `battery_telemetry.exe paths` (menu **8 › 4**, Data › Folders) prints the effective folders; scripts can use `paths --get log|archive|export`. Log-directory changes need a service restart (menu **6 › 2**).
 
 ## 5. Everyday commands
-`battery_telemetry.exe <cmd>`: `status` · `start` / `stop` / `restart` · `plug <1|2> [on|off|status]` · `plug-hold` · `keepon pause <min>|resume` · `config list|get|set|edit` · `doctor` · `report` · `export csv|json` · `archive --all` · `import` / `import-cloud` · `cloud` · `health [report|json|import [file]|test <name>]` · `telemetry [status|probe|import|archive|cancel]` · `dashboard [--tab settings] [--out file]` · `maintenance on|off` · `update <exe|dir>` / `--rollback` · `explain BT-Xnnn` · `help`.
-**Menu map** (type the number, then the sub-menu number): **1** Set up (1 wizard · 2 health check · 3 install service) · **2** Dashboard · **3** Status (offers the health check) · **4** Manual control (1 hold a plug ON/OFF/auto · 2 pause always-on) · **5** Configuration (1 edit config.ini · 2 set one value) · **6** Service (1 start/stop · 2 restart · 3 maintenance · 4 taskbar icon · 5 uninstall) · **7** Update (1 update · 2 roll back) · **8** Data (1 daily report · 2 archive now · 3 verify/repair · 4 folders) · **9** Cloud tools (1 get a plug key · 2 import history) · **10** Advanced (1 clean start · 2 merge another log folder). Items marked [admin] need *Run as administrator*; the tray menu and the dashboard's Tools ▾ open the menu elevated for you.
+`battery_telemetry.exe <cmd>`: `status` · `start` / `stop` / `restart` · `plug <1|2> [on|off|status]` · `plug-hold` · `keepon pause <min>|resume` · `config list|get|set|edit` · `doctor` · `report` · `export csv|json [file] [--from YYYY-MM] [--to YYYY-MM]` · `archive --all` · `import` / `import-cloud` · `cloud` · `health [report|json|import [file]|test <name>]` · `telemetry [status|probe|import|archive|cancel]` · `dashboard [--tab <page>] [--out file]` · `view` (used by the dashboard) · `config migrate [--dry-run] [--sections-from file]` · `maintenance on|off` · `update <exe|dir>` / `--rollback` · `explain BT-Xnnn` · `help`.
+**Menu map** (type the number, then the sub-menu number): **1** Set up (1 wizard · 2 health check · 3 install service) · **2** Dashboard · **3** Status (offers the health check) · **4** Manual control (1 hold a plug ON/OFF/auto · 2 pause always-on) · **5** Configuration (1 edit config.ini · 2 set one value) · **6** Service (1 start/stop · 2 restart · 3 maintenance · 4 taskbar icon · 5 uninstall) · **7** Update (1 update · 2 roll back) · **8** Data (1 daily report · 2 archive now · 3 verify/repair · 4 folders · 5 battery-health report · 6 import the Windows battery report · 7 laptop telemetry status · 8 import Open Hardware Monitor history · 9 archive closed OHM months · P probe native sources) · **9** Cloud tools (1 get a plug key · 2 import history) · **10** Advanced (1 clean start · 2 merge another log folder). Items marked [admin] need *Run as administrator*; the tray menu and the dashboard's Tools ▾ open the menu elevated for you.
 
 ## 6. Troubleshooting
 | Symptom | What to do |
@@ -197,12 +206,23 @@ Precedence: **command-line flag > environment variable > `config.ini` > default.
 | "Apply" does nothing | Allow the `batterytelemetry:` link prompt; check that the service runs; a rejected value shows its reason in the page. |
 | Can't write to a folder | Use a path you own, set `BT_LOG_DIR` / `BT_EXPORT_DIR`, run menu **8 › 4** (Folders). |
 | Any message with `BT-Xnnn` | `battery_telemetry.exe explain BT-Xnnn` (full table in DEVELOPER.md). |
+| Laptop page empty / *no component readings* | Start Open Hardware Monitor with *Options → Log Sensors*, or check `ohm_directory` under [TELEMETRY]; *Data & archives* shows which sources are in use. |
+| *Loading full detail…* never finishes, then “averages are shown” | Windows asked whether to open “Battery Telemetry” and it was refused or the page is from an older dashboard run: reopen the dashboard from the taskbar icon and allow the link. The averages shown meanwhile are correct; energy totals are always exact. |
+| Laptop draw shown with ≈ | On AC it is an estimate (charger plug × adapter efficiency − battery charging). Open *Check the numbers yourself* on Live to see the arithmetic; adjust `charger_efficiency` in Settings → Laptop telemetry if needed. |
 | Log files | `<logs>\daemon.log` (rotating) and `<logs>\ALERT.txt`. |
 
 ## 7. Security in short
-No listening port or pipe; plug traffic stays on your LAN; plug keys are never logged (masked) and never leave `config.ini`; Tuya cloud credentials are never stored by the programs; settings changes from the dashboard are authenticated by a per-run secret, replay-proof, range-checked and whitelisted; the exes are unsigned (verify the checksums); logs and archives are never deleted automatically. Details in DEVELOPER.md §9.
+No listening port or pipe; plug traffic stays on your LAN; plug keys are never logged (masked) and never leave `config.ini`; Tuya cloud credentials are never stored by the programs; settings changes from the dashboard are authenticated by a per-run secret, replay-proof, range-checked and whitelisted; the exes are unsigned (verify the checksums); logs and archives are never deleted automatically. The only automatic removals are the program's own temporary files (dashboard detail files after a day, cloud-fetch scratch folders after 14 days) and — only if you set `archive_delete_originals = true` — loose Open Hardware Monitor CSVs that are already imported and safely in a tested 7-Zip archive. The dashboard's `view` links can only make the program write detail files for the open page; they need no token because they change nothing else. Details in DEVELOPER.md §9.
 
 ## 8. Verification status — honest
+**2.6.0:** see `CHANGELOG.md` and `RELEASE_REPORT_v2.6.0.md`. Verified on GitHub-hosted runners: Windows unit tests and
+release build, a dashboard built on Windows (real Windows paths, rendered in Edge), the service update from 2.3.0
+under the real Service Control Manager (idle CPU 15.6 ms/min vs 93.8 ms/min for 2.3.0), and on Linux every e2e suite
+including laptop telemetry (live Open Hardware Monitor log, imports from zip and CSV, power-flow arithmetic) and the
+on-demand dashboard data. The CSV parser was checked on one of your real Open Hardware Monitor files. **Not verified
+on your laptop:** NVML / Energy Meter readings on your hardware, the import of all 532 zipped days, the taskbar
+menu's theme, the browser prompt for view links, the first monthly archive (due February 2027).
+
 **2.5.0:** see `CHANGELOG.md` and the release report. The battery-health statistics are validated against synthetic
 datasets with known answers (unit tests, run on Windows and Linux CI); the health service path, diagnostics and the
 redesigned dashboard are tested end to end against the real daemon with a mock battery on Linux CI, and the Windows
@@ -219,6 +239,8 @@ plugs, real hibernate/resume, the real Wi-Fi adapter repair, the failing drive i
 Verified on Linux with the real daemon against mock Tuya 3.3/3.4/3.5 plugs and mock Tuya cloud, Chromium for the dashboard, and the Windows exes under Wine for install/start/stop/uninstall. See DEVELOPER.md §8 for counts.
 **Not verified on a real Windows PC (2.3.0):** the tray timer and "Fetch missing plug history now" console; `tuya_cloud.py` run against your real account for a gap window; how much history and which time resolution the Tuya cloud really returns for an outage; the Wine smoke test could not run in the build container. The gap detection, merge and no-duplicate behaviour are tested end to end against the real daemon with mock plugs.
 
-**Not verified on a real Windows PC (2.2.2):** the plug rescue and the temporary address against your real repeater/router setup (tested only with mock plugs on Linux; the exact netsh behaviour, adapter names and ARP checks on Windows are untested); that the outage was caused by the repeater's DHCP (inferred: daemon.log was missing from the ZIP).\n\n**Not verified on a real Windows PC (2.2.1):** that the gauge collapse is really caused by the 100 % hold (inferred from the logs' pattern, not proven); real sleep/resume timing of the watchdog and the network wait; the tray ZIP item and Explorer reveal; and everything below.
+**Not verified on a real Windows PC (2.2.2):** the plug rescue and the temporary address against your real repeater/router setup (tested only with mock plugs on Linux; the exact netsh behaviour, adapter names and ARP checks on Windows are untested); that the outage was caused by the repeater's DHCP (inferred: daemon.log was missing from the ZIP).
+
+**Not verified on a real Windows PC (2.2.1):** that the gauge collapse is really caused by the 100 % hold (inferred from the logs' pattern, not proven); real sleep/resume timing of the watchdog and the network wait; the tray ZIP item and Explorer reveal; and everything below.
 
 **Not verified on a real Windows PC:** the new tray items (admin menu via UAC, Edit config.ini) and the dashboard action links; the hold → Automatic fix (the exact original cause was inferred, not reproduced - the defences are tested against mocks; if it ever recurs please keep `daemon.log` around the time and look for BT-C209/BT-C210/BT-E905); taskbar icon rendering at your DPI; the battery charge-rate (mAh) reading on your hardware (falls back to "n/a"); service recovery actions, UAC and SDDL rights for "Restart service"; the `batterytelemetry:` link prompt in your browser; real sleep/hibernate events; Wi-Fi repair on a real adapter; the Tuya cloud download against a real account; SmartScreen on the unsigned exes.
