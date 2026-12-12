@@ -1,5 +1,35 @@
 # Changelog
 
+## 2.6.2 — 2026-12-12
+
+**Fixes**
+- Open Hardware Monitor import: every day whose CSV decompresses to more than 512 KB failed with "inflate error Buf"
+  after part of it was read (325 of 532 days on the first real import). The zip reader now treats "output buffer
+  full" as progress, not as an error, and reports a genuinely truncated member as damaged. Press *Import history
+  now* once after updating: the missing minutes are added, nothing is duplicated.
+- Graphs no longer draw lines across periods without data when showing long periods: the overview now carries an
+  explicit break at every real gap (before, averaged points up to three buckets apart were joined — the "ghost"
+  traces). Zooming into a history graph now loads full detail for what is on screen.
+- Tables: headings of number columns are right-aligned like their values (they appeared shifted against their
+  headings on the Battery health page and elsewhere).
+- Text encoding: daemon.log now starts with a UTF-8 byte-order mark (an older log, or one with crash garbage, is
+  rotated to daemon.log.1 once), so ≤ ≥ ⚠ – show correctly in every editor; a log end damaged by a crash is noted;
+  CSV downloads carry a byte-order mark for Excel; the updater reads program output as UTF-8.
+
+**New**
+- Open buttons wherever a file or folder is mentioned (Data & archives, Settings, Alerts, Tools menu): daemon.log,
+  ALERT.txt, data, exports, archives, program, config.ini, Open Hardware Monitor and update-backup folders. Taskbar
+  → Tools → *Open daemon.log*. Links name a place, never a path.
+- Settings → **Appearance & fonts**: theme, accent style and separate fonts for text, headings, numbers, monospace,
+  charts and the taskbar icon. Each picker shows the original default, suggestions, tech/cyberpunk fonts found on this
+  PC, every installed font (with search), and a custom name that is checked for availability; every option is shown
+  in its own typeface. Restore one part or all fonts.
+- CPU power source explained: Windows offers no CPU-power counter on this laptop; Open Hardware Monitor reads the
+  CPU's RAPL energy counter through a kernel driver (WinRing0, which Microsoft Defender lists as vulnerable), so this
+  program does not do the same. The value is labelled as the CPU's own report.
+- Adapter efficiency documented: 0.88 = DoE Level VI minimum average efficiency for 49–250 W adapters; not adjusted
+  for age because no official figure exists.
+
 ## 2.6.1 — 2026-12-12
 
 Fixes for what came up on the first day with 2.6.0, and the same kind of problem looked for everywhere else.

@@ -193,6 +193,10 @@ jobs:
           key: lin-${{ hashFiles('Cargo.lock') }}-v1
       - name: Unit tests + debug build
         run: cargo test --no-fail-fast 2>&1 | grep -E "test result|FAILED|panicked" ; cargo build 2>&1 | tail -1
+      - name: Dashboard script syntax (node --check)
+        run: |
+          python3 -c "s=open('assets/dashboard.html',encoding='utf-8').read();i=s.index('<script>');j=s.rindex('</script>');open('/tmp/dash.js','w',encoding='utf-8').write(s[i+8:j])"
+          node --check /tmp/dash.js
       - name: Deps
         run: pip install tinytuya==1.17.4 cryptography playwright && python -m playwright install --with-deps chromium
       - name: E2E suites (mocks on loopback)

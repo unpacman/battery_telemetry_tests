@@ -500,6 +500,10 @@ pub fn zip_read(path: &Path, e: &ZipEntry, mut sink: impl FnMut(&[u8]) -> bool) 
     let mut st = InflateState::new_boxed(DataFormat::Raw);
     let mut outb = vec![0u8; 512 * 1024];
     let mut pend: Vec<u8> = vec![];
+    // v2.6.1: MZFlush::None throughout.  miniz reports `Buf` both for "need more input" and for "the output buffer
+    // was too small to finish": that is NOT an error while progress is being made.  v2.6.0 passed `Finish` once all
+    // input was read and treated `Buf` as fatal, so every day whose decompressed size exceeded 512 KB after the last
+    // input chunk failed ("inflate error Buf") after part of it had been read.
     loop {
         if pend.is_empty() && left > 0 {
             let n = left.min(inb.len() as u64) as usize;
@@ -507,13 +511,14 @@ pub fn zip_read(path: &Path, e: &ZipEntry, mut sink: impl FnMut(&[u8]) -> bool) 
             pend.extend_from_slice(&inb[..n]);
             left -= n as u64;
         }
-        let r = inflate(&mut st, &pend, &mut outb, if left == 0 { MZFlush::Finish } else { MZFlush::None });
+        let r = inflate(&mut st, &pend, &mut outb, MZFlush::None);
         pend.drain(..r.bytes_consumed);
         if r.bytes_written > 0 && !sink(&outb[..r.bytes_written]) { return Ok(()); }
+        let progress = r.bytes_consumed > 0 || r.bytes_written > 0;
         match r.status {
             Ok(MZStatus::StreamEnd) => return Ok(()),
-            Ok(_) => { if r.bytes_consumed == 0 && r.bytes_written == 0 && left == 0 && pend.is_empty() { return Ok(()); } }
-            Err(miniz_oxide::MZError::Buf) if left == 0 && pend.is_empty() => return Ok(()),
+            Ok(_) | Err(miniz_oxide::MZError::Buf) if progress || (pend.is_empty() && left > 0) => {}
+            Ok(_) | Err(miniz_oxide::MZError::Buf) => return Err(format!("{}: compressed data ends early (damaged zip member)", e.name)),
             Err(e2) => return Err(format!("{}: inflate error {e2:?}", e.name)),
         }
     }
@@ -608,7 +613,7 @@ pub fn import(log_dir: &Path, ohm_dir: &Path, now: u32, cancel: &std::sync::atom
         rows += p.rows;
         match r.and_then(|_| merge(log_dir, &pending).map_err(|e| e.to_string())) {
             Ok(n) => { added += n; done.insert(s.key()); save_done(&ctl, &done); }
-            Err(e) => job_set(|j| j.errors.push(format!("{}: {e}", s.name()))),
+            Err(e) => job_set(|j| j.errors.push(if e.starts_with(&s.name()) { e.clone() } else { format!("{}: {e}", s.name()) })),
         }
         job_set(|j| j.minutes_added = added);
         std::thread::sleep(std::time::Duration::from_millis(50));
@@ -1073,6 +1078,33 @@ mod tests {
         assert_eq!(ds.len(), 2);
         let j = to_json(&all);
         assert!(j.starts_with("{\"fields\":[\"cpu_w\"") && j.contains("null"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn zip_read_large_deflated_member() {
+        // regression for v2.6.0 "inflate error Buf": a member that decompresses to several output buffers after its
+        // compressed bytes were all read in one go (typical OHM day: 3-30 MB of very repetitive CSV)
+        let d = std::env::temp_dir().join(format!("bt_zbig_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d); std::fs::create_dir_all(&d).unwrap();
+        let text = csv(1, 60_000);
+        assert!(text.len() > 3 * 512 * 1024);
+        let data = miniz_oxide::deflate::compress_to_vec(text.as_bytes(), 6);
+        assert!(data.len() < 256 * 1024, "test needs the whole member in one input chunk");
+        let name = "OpenHardwareMonitorLog-2026-12-01.csv";
+        let mut z = vec![0x50, 0x4b, 3, 4, 20, 0, 0, 0]; z.extend(8u16.to_le_bytes()); z.extend([0u8; 8]);
+        z.extend((data.len() as u32).to_le_bytes()); z.extend((text.len() as u32).to_le_bytes()); z.extend((name.len() as u16).to_le_bytes()); z.extend(0u16.to_le_bytes());
+        z.extend(name.as_bytes()); z.extend(&data);
+        let p = d.join("x.zip"); std::fs::write(&p, &z).unwrap();
+        let e = ZipEntry { name: name.into(), offset: 0, csize: data.len() as u64, usize_: text.len() as u64, method: 8 };
+        let mut out = Vec::new();
+        zip_read(&p, &e, |b| { out.extend_from_slice(b); true }).unwrap();
+        assert_eq!(out.len(), text.len());
+        assert!(out == text.as_bytes());
+        // truncated member: an error, not a silent partial read
+        let cut = ZipEntry { csize: data.len() as u64 / 2, ..e.clone() };
+        std::fs::write(&p, &z[..30 + name.len() + data.len() / 2]).unwrap();
+        assert!(zip_read(&p, &cut, |_| true).is_err());
         let _ = std::fs::remove_dir_all(&d);
     }
 

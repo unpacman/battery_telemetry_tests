@@ -17,6 +17,8 @@ pub enum Kind {
     Float(f64, f64),
     Enum(&'static [&'static str]),
     Text(usize),
+    /// font family name (letters, digits, space - _ . ' & + ( )), empty = default
+    Font(usize),
     Color,
     /// comma separated list of whole numbers within the range, at most N entries
     IntList(i64, i64, usize),
@@ -67,6 +69,12 @@ pub const DEFS: &[Def] = &[
     d("VISUALIZER.live_interval_seconds", Kind::Int(2, 300), "5"),
     d("VISUALIZER.theme", Kind::Enum(&["auto", "dark", "light"]), "auto"),
     d("VISUALIZER.accent", Kind::Enum(&["off", "subtle", "full"]), "subtle"),
+    // v2.6.1 fonts per part of the dashboard (empty = built-in default)
+    d("VISUALIZER.font_ui", Kind::Font(64), ""),
+    d("VISUALIZER.font_headings", Kind::Font(64), ""),
+    d("VISUALIZER.font_numbers", Kind::Font(64), ""),
+    d("VISUALIZER.font_mono", Kind::Font(64), ""),
+    d("VISUALIZER.font_charts", Kind::Font(64), ""),
     d("VISUALIZER.default_range", Kind::Enum(&["1h", "6h", "24h", "7d", "30d", "all"]), "24h"),
     d("ARCHIVAL.auto_archive", Kind::Bool, "true"),
     d("TELEMETRY.topology", Kind::Enum(&["chain", "separate"]), "chain"),
@@ -126,6 +134,13 @@ pub fn validate(key: &str, value: &str) -> Result<String, String> {
             if !n.is_finite() || n < lo || n > hi { Err(format!("{}: must be between {lo} and {hi}", def.key)) } else { Ok(format!("{}", (n * 10000.0).round() / 10000.0)) }
         }
         Kind::Enum(opts) => opts.iter().find(|o| o.eq_ignore_ascii_case(v)).map(|o| o.to_string()).ok_or_else(|| format!("{}: choose one of {}", def.key, opts.join(" / "))),
+        // v2.6.1 font family name; empty = the built-in default
+        Kind::Font(max) => {
+            let v = v.trim();
+            if v.chars().count() > max { return Err(format!("{}: at most {max} characters", def.key)); }
+            if !v.chars().all(|c| c.is_alphanumeric() || " -_.'&+()".contains(c)) { return Err(format!("{}: a font name uses letters, digits, spaces and - _ . ' & + ( ) only", def.key)); }
+            Ok(v.to_string())
+        }
         Kind::Text(max) => {
             if v.is_empty() { return Err(format!("{}: must not be empty", def.key)); }
             if v.chars().count() > max { return Err(format!("{}: at most {max} characters", def.key)); }
@@ -191,6 +206,7 @@ pub fn schema_json() -> serde_json::Value {
             Kind::Float(a, b) => ("float", json!({"min": a, "max": b})),
             Kind::Enum(o) => ("enum", json!({"opts": o})),
             Kind::Text(n) => ("text", json!({"maxlen": n})),
+            Kind::Font(n) => ("font", json!({"maxlen": n})),
             Kind::Color => ("color", json!({})),
             Kind::IntList(a, b, n) => ("intlist", json!({"min": a, "max": b, "maxcount": n})),
         };
@@ -204,7 +220,11 @@ pub fn schema_json() -> serde_json::Value {
 /// Fixed set of things a `batterytelemetry://action?n=<nonce>&a=<name>` link may ask for.  No paths, no commands, no
 /// arguments: the applet decides what each name does.  Same per-run nonce as Apply.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Action { Menu, EditConfig, OpenLogs, PollNow, Rebuild, Health(u8), Telemetry(u8) }
+pub enum Action { Menu, EditConfig, OpenLogs, PollNow, Rebuild, Health(u8), Telemetry(u8), Open(u8, bool) }
+
+/// v2.6.1 places a dashboard link may open (`a=open&t=<name>[&f=1]`; f=1 = show the file selected in its folder).
+/// Only these names: a link can never name an arbitrary path.
+pub const OPEN_TARGETS: [&str; 11] = ["logs", "daemon_log", "alert_log", "config", "program", "exports", "archives", "ohm", "view", "backups", "dashboard"];
 
 /// v2.6 laptop-telemetry jobs a dashboard link may request (`a=hw&t=<name>`).
 pub const HW_JOBS: [&str; 3] = ["import", "archive", "cancel"];
@@ -257,13 +277,14 @@ pub fn parse_action(url: &str) -> Option<Result<(String, Action), String>> {
     let rest = rest.as_str();
     let q = rest.strip_prefix("action?")?;
     if url.len() > MAX_URL { return Some(Err("request too long".into())); }
-    let (mut nonce, mut act, mut test) = (String::new(), None, None);
+    let (mut nonce, mut act, mut test, mut sel) = (String::new(), None, None, false);
     for part in q.split('&').filter(|p| !p.is_empty()) {
         let (k, v) = part.split_once('=').unwrap_or((part, ""));
         match k {
             "n" => nonce = v.chars().take(64).collect(),
+            "f" => sel = v == "1",
             "t" => test = Some(v.chars().take(20).collect::<String>()),
-            "a" => act = match v { "menu" => Some(Action::Menu), "config" => Some(Action::EditConfig), "logs" => Some(Action::OpenLogs), "poll" => Some(Action::PollNow), "rebuild" => Some(Action::Rebuild), "health" => Some(Action::Health(255)), "hw" => Some(Action::Telemetry(255)), _ => return Some(Err(format!("unknown action '{}'", v.chars().take(20).collect::<String>()))) },
+            "a" => act = match v { "menu" => Some(Action::Menu), "config" => Some(Action::EditConfig), "logs" => Some(Action::OpenLogs), "poll" => Some(Action::PollNow), "rebuild" => Some(Action::Rebuild), "health" => Some(Action::Health(255)), "hw" => Some(Action::Telemetry(255)), "open" => Some(Action::Open(255, false)), _ => return Some(Err(format!("unknown action '{}'", v.chars().take(20).collect::<String>()))) },
             _ => {}
         }
     }
@@ -280,6 +301,13 @@ pub fn parse_action(url: &str) -> Option<Result<(String, Action), String>> {
             Some(Some(i)) => Some(Action::Telemetry(i as u8)),
             Some(None) => return Some(Err(format!("unknown laptop-telemetry job '{}'", test.unwrap_or_default()))),
             None => return Some(Err("no laptop-telemetry job given (t=)".into())),
+        };
+    }
+    if act == Some(Action::Open(255, false)) {
+        act = match test.as_deref().map(|t| OPEN_TARGETS.iter().position(|x| *x == t)) {
+            Some(Some(i)) => Some(Action::Open(i as u8, sel)),
+            Some(None) => return Some(Err(format!("unknown place to open '{}'", test.unwrap_or_default()))),
+            None => return Some(Err("no place given (t=)".into())),
         };
     }
     Some(act.map(|a| (nonce, a)).ok_or_else(|| "no action given (a=)".to_string()))
@@ -407,5 +435,10 @@ mod tests {
         assert!(parse_view("batterytelemetry://view?s=0123456789abcdef&k=cloud&m=0a1b2c3d4e").unwrap().is_ok());
         assert!(parse_view("batterytelemetry://view?s=0123456789abcdef&k=cloud&m=2026-10").unwrap().is_err());
         assert!(parse_view("batterytelemetry://apply?n=1").is_none());
+        let n = "0123456789abcdef0123";
+        assert_eq!(parse_action(&format!("batterytelemetry://action?n={n}&a=open&t=daemon_log&f=1")).unwrap().unwrap().1, Action::Open(1, true));
+        assert_eq!(parse_action(&format!("batterytelemetry://action?n={n}&a=open&t=logs")).unwrap().unwrap().1, Action::Open(0, false));
+        assert!(parse_action(&format!("batterytelemetry://action?n={n}&a=open&t=C:%5CWindows")).unwrap().is_err());
+        assert!(parse_action(&format!("batterytelemetry://action?n={n}&a=open")).unwrap().is_err());
     }
 }

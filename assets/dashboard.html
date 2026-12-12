@@ -115,6 +115,7 @@ details.explain .exb{white-space:pre-line;margin-top:6px;max-width:900px;line-he
 #help td{padding:5px 14px 5px 0;vertical-align:top;border:0}
 table{width:100%;border-collapse:collapse;font-size:13px}
 th,td{text-align:left;padding:6px 10px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+th.n,td.n{text-align:right}
 th{color:var(--mut);font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;font-weight:650;position:sticky;top:0;background:var(--card)}
 .scroll{max-height:380px;overflow:auto;border:1px solid var(--line);border-radius:10px}
 .empty{padding:34px;text-align:center;color:var(--mut)}
@@ -329,6 +330,7 @@ details.evs{margin-top:10px}details.evs summary{cursor:pointer;font:600 12px var
 .steps code,.cmd2{font:12px var(--mono);background:var(--card2);border:1px solid var(--line);border-radius:3px;padding:1px 5px}
 pre.cmd2{display:block;padding:8px 10px;white-space:pre-wrap;word-break:break-all;margin:0;flex:1;min-width:0}
 .mathtbl td.calc{font:12px var(--mono);color:var(--mut)}.math summary{font-weight:600}
+.opb{display:inline-flex;gap:4px;margin-left:6px;vertical-align:middle}.btn.xs{padding:1px 7px;font-size:11px;line-height:1.5}
 .cmdbox{display:flex;gap:6px;align-items:flex-start;margin:6px 0}.cmdbox .cpy{flex:none}
 kbd{font:11px var(--mono);border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 4px;background:var(--card2)}
 .statgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
@@ -370,6 +372,22 @@ section.page .wrap>*+h2.t{margin-top:28px}
 :root[data-theme=dark][data-fx=full] #o-pct,:root[data-theme=dark][data-fx=full] .big2{text-shadow:0 0 14px rgba(34,211,238,.35)}
 :root[data-fx=full] .btn.pri,:root[data-fx=full] .chips .chip.on,:root[data-fx=full] .seg button.on{background:var(--neo1);border-color:var(--neo1);color:#031015}
 :root[data-fx=full] .fw.live{filter:drop-shadow(0 0 3px var(--neo1))}
+
+/* ═════ v2.6.1 fonts: every text role takes its family from one variable (Settings → Appearance & fonts) ═════ */
+:root{--font-ui:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;--font-num:var(--fig);--font-chart:"Segoe UI",system-ui,sans-serif}
+body{font-family:var(--font-ui)}
+#tip,#ctip,.toast,input,select,button,textarea{font-family:var(--font-ui)}
+.tile b,.big2,#o-pct,.lv-big b,td.n,.hp-tbl td.n{font-family:var(--font-num)}
+code,pre,kbd,.mono,.cmd2,.calc,.tab kbd{font-family:var(--mono)}
+.fp{position:relative;width:100%}.fp-b{width:100%;text-align:left;display:flex;gap:8px;align-items:center;justify-content:space-between;padding:6px 10px;border:1px solid var(--line);background:var(--card2);border-radius:5px;cursor:pointer;color:var(--fg)}
+.fp-b small{color:var(--mut);font-family:var(--font-ui);font-size:11px}
+.fp-m{display:none;position:absolute;z-index:60;right:0;top:100%;margin-top:4px;width:min(440px,80vw);max-height:420px;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:8px;box-shadow:0 10px 32px rgba(0,0,0,.35);padding:8px}
+.fp.open .fp-m{display:block}
+.fp-m h4{margin:8px 4px 4px;font:600 10.5px/1 var(--fig);letter-spacing:.12em;text-transform:uppercase;color:var(--mut)}
+.fp-o{display:flex;width:100%;justify-content:space-between;gap:10px;align-items:baseline;padding:6px 8px;border:0;background:none;color:var(--fg);border-radius:5px;cursor:pointer;text-align:left;font-size:15px}
+.fp-o:hover,.fp-o.cur{background:var(--card2)}.fp-o span{color:var(--mut);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fp-o em{font-style:normal;font-family:var(--font-ui);font-size:10.5px;color:var(--acc);margin-left:6px}
+.fp-row{display:flex;gap:6px;margin:6px 4px}.fp-row input{flex:1}
 </style></head><body>
 <nav id="nav" aria-label="Sections"></nav>
 <main>
@@ -491,7 +509,9 @@ function setView(cv,v){const o=cv._o;if(!o.x.length)return;const f=extent(o),min
  if(b-a>=f[1]-f[0]-1e-9){a=f[0];b=f[1]}
  if(a<f[0]){b+=f[0]-a;a=f[0]}if(b>f[1]){a-=b-f[1];b=f[1]}a=Math.max(f[0],a);
  const full=a<=f[0]+1e-9&&b>=f[1]-1e-9,val=full?null:[a,b];cv._s.follow=0;syncFollow(cv);
- if(o.group){(groups[o.group]=groups[o.group]||{view:null}).view=val;for(const c of charts)if(c._o&&c._o.group===o.group){c._s.dirty=true;paint(c)}}else{cv._s.view=val;cv._s.dirty=true;paint(cv)}}
+ if(o.group){(groups[o.group]=groups[o.group]||{view:null}).view=val;for(const c of charts)if(c._o&&c._o.group===o.group){c._s.dirty=true;paint(c)}}else{cv._s.view=val;cv._s.dirty=true;paint(cv)}
+ /* v2.6.1: zooming into a history chart loads full detail for what is on screen (wheel, +, drag, scrollbar) */
+ if(val&&!o.cat&&!o.live){clearTimeout(setView._t);const k=o.group||(cv._key==="battery_hist"?"battery":null);if(k&&typeof wantView==="function")setView._t=setTimeout(()=>wantView(k==="hw"?"laptop":k,val),350)}}
 function syncFollow(cv){const sel=cv._w.querySelector(".fw");if(sel)sel.value=String(cv._s.follow||0)}
 function resetView(cv){const o=cv._o;cv._s.follow=0;cv._s.yz=null;if(o.group){(groups[o.group]=groups[o.group]||{}).view=null;for(const c of charts)if(c._o&&c._o.group===o.group){c._s.view=null;c._s.dirty=true;paint(c)}}else{cv._s.view=null;cv._s.dirty=true;paint(cv)}syncFollow(cv)}
 function zoomAt(cv,fx,k){if(!cv._o.x.length)return;const v=curView(cv),c=v[0]+(v[1]-v[0])*fx;setView(cv,[c-(c-v[0])*k,c+(v[1]-c)*k])}
@@ -518,7 +538,7 @@ function mkChart(parent,o){
   for(let i=0;i<o.x.length;i++){const xv=o.cat?i:o.x[i];if(xv<v[0]||xv>v[1])continue;L.push((o.cat?o.x[i]:fmt(o.x[i]))+","+o.series.map(x=>x.y[i]==null?"":x.y[i]).join(","))}download(cv._key+".csv",L.join("\n"))});
  const rows=()=>{const o=cv._o,v=curView(cv),R=[["x",...o.series.map(x=>sLabel(x)+(x.unit?" ("+x.unit+")":""))]];for(let i=0;i<o.x.length;i++){const xv=o.cat?i:o.x[i];if(xv<v[0]||xv>v[1])continue;R.push([o.cat?o.x[i]:fmt(o.x[i]),...o.series.map(x=>x.y[i]==null?"":x.y[i])])}return R};
  const title=()=>(w.querySelector("h3")?w.querySelector("h3").textContent:cv._key).trim();
- btn("PNG 2×","Save a high-resolution PNG (twice the on-screen size) with the chart title and a white background - good for reports and printing.",()=>{const dpr=cv.width/Math.max(1,cv.clientWidth),k=Math.max(1,2/dpr),o=document.createElement("canvas"),hd=Math.round(34*dpr*k);o.width=Math.round(cv.width*k);o.height=Math.round(cv.height*k)+hd;const g=o.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,o.width,o.height);g.fillStyle="#111";g.font=Math.round(15*dpr*k)+"px Segoe UI,Arial";g.fillText(title()+"  ·  "+fmt(Date.now()/1e3),10*dpr*k,hd*.65);g.imageSmoothingQuality="high";g.drawImage(cv,0,hd,o.width,o.height-hd);const a=document.createElement("a");a.href=o.toDataURL("image/png");a.download=cv._key+"@2x.png";a.click()});
+ btn("PNG 2×","Save a high-resolution PNG (twice the on-screen size) with the chart title and a white background - good for reports and printing.",()=>{const dpr=cv.width/Math.max(1,cv.clientWidth),k=Math.max(1,2/dpr),o=document.createElement("canvas"),hd=Math.round(34*dpr*k);o.width=Math.round(cv.width*k);o.height=Math.round(cv.height*k)+hd;const g=o.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,o.width,o.height);g.fillStyle="#111";g.font=CF("",Math.round(15*dpr*k));g.fillText(title()+"  ·  "+fmt(Date.now()/1e3),10*dpr*k,hd*.65);g.imageSmoothingQuality="high";g.drawImage(cv,0,hd,o.width,o.height-hd);const a=document.createElement("a");a.href=o.toDataURL("image/png");a.download=cv._key+"@2x.png";a.click()});
  btn("Copy","Copy the chart as a picture to the clipboard, ready to paste into an e-mail or document.",()=>{try{cv.toBlob(b=>navigator.clipboard.write([new ClipboardItem({"image/png":b})]).then(()=>toast("Chart copied ✓","ok",2500),()=>toast("The browser refused clipboard access - use PNG instead.","bad")))}catch(e){toast("Copying pictures is not supported here - use PNG instead.","bad")}});
  btn("SVG","Save the visible period as a scalable vector picture (opens in a browser, Inkscape, Word, PowerPoint).",()=>{const o=cv._o,v=curView(cv),W=900,H=360,L=50,B=24;const ser=o.series.map((x,j)=>({x,j}));if(o.cat){toast("SVG export is for time charts; use CSV for this one.","bad");return}
   let lo=1/0,hi=-1/0;for(const {x} of ser)for(let i=0;i<o.x.length;i++){if(o.x[i]<v[0]||o.x[i]>v[1])continue;const y=x.y[i];if(y==null||!isFinite(y))continue;lo=Math.min(lo,y);hi=Math.max(hi,y)}if(!isFinite(lo)){toast("Nothing visible to export.","bad");return}if(hi===lo){hi+=1;lo-=1}
@@ -621,7 +641,7 @@ function yZoom(cv,fy,k){const z=cv._s.yz||[0,1],c=z[0]+(z[1]-z[0])*fy;let a=c-(c
 const WSPEED={fine:.4,normal:1,fast:2.2};
 function wheelPx(e,d){return d*(e.deltaMode===1?16:e.deltaMode===2?400:1)}
 function drawBase(cv,g,ser,L){
- const o=cv._o,s=cv._s,{W,Hh,ML,MR,MT,pw,ph,n,dpr}=L;g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,W,Hh);g.font='11px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif';
+ const o=cv._o,s=cv._s,{W,Hh,ML,MR,MT,pw,ph,n,dpr}=L;g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,W,Hh);g.font=CF("",11);
  if(!n){g.fillStyle=css("--mut");g.textAlign="center";g.fillText("No data in this range",W/2,Hh/2);cv._m=null;return}
  const [v0,v1]=curView(cv),span=v1-v0||1,xp=v=>ML+(v-v0)/span*pw;
  let i0,i1;if(o.cat){i0=Math.max(0,Math.ceil(v0-.5));i1=Math.min(n-1,Math.floor(v1+.5))}else{i0=Math.max(0,lb(o.x,v0)-1);i1=Math.min(n-1,lb(o.x,v1))}
@@ -637,9 +657,9 @@ function drawBase(cv,g,ser,L){
  g.strokeStyle=css("--line");g.lineWidth=1;g.fillStyle=css("--mut");g.textAlign="right";
  for(const v of nice(R[0][0],R[0][1],Math.max(3,Math.round(ph/46)))){const y=Math.round(MT+ph-(v-R[0][0])/(R[0][1]-R[0][0])*ph)+.5;g.beginPath();g.moveTo(ML,y);g.lineTo(W-MR,y);g.stroke();g.fillText(+v.toFixed(2),ML-6,y+4)}
  const ax0=ser.find(q=>(q.x.axis||0)===0&&!q.hid),ax1=ser.find(q=>q.x.axis===1&&!q.hid);
- g.textAlign="left";g.font='600 10.5px "Segoe UI",system-ui,sans-serif';if(ax0&&ax0.x.unit)g.fillText(ax0.x.unit,4,MT-3);
- g.font='11px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif';
- if(MR>20){g.textAlign="left";for(const v of nice(R[1][0],R[1][1],Math.max(3,Math.round(ph/46))))g.fillText(+v.toFixed(2),W-MR+6,MT+ph-(v-R[1][0])/(R[1][1]-R[1][0])*ph+4);g.font='600 10.5px "Segoe UI",system-ui,sans-serif';g.textAlign="right";if(ax1&&ax1.x.unit)g.fillText(ax1.x.unit,W-4,MT-3);g.font='11px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif'}
+ g.textAlign="left";g.font=CF("600",10.5);if(ax0&&ax0.x.unit)g.fillText(ax0.x.unit,4,MT-3);
+ g.font=CF("",11);
+ if(MR>20){g.textAlign="left";for(const v of nice(R[1][0],R[1][1],Math.max(3,Math.round(ph/46))))g.fillText(+v.toFixed(2),W-MR+6,MT+ph-(v-R[1][0])/(R[1][1]-R[1][0])*ph+4);g.font=CF("600",10.5);g.textAlign="right";if(ax1&&ax1.x.unit)g.fillText(ax1.x.unit,W-4,MT-3);g.font=CF("",11)}
  g.fillStyle=css("--mut");g.textAlign="center";
  let tk=null;
  if(o.cat){const k=Math.max(2,Math.floor(pw/70)),stp=Math.max(1,Math.ceil((i1-i0+1)/k));for(let i=i0;i<=i1;i+=stp){g.fillText(String(o.x[i]).slice(-10),Math.min(W-MR-22,Math.max(ML+22,xp(i))),Hh-8)}}
@@ -681,18 +701,18 @@ function drawOverlay(cv,g,ser){
  const dots=(i,big)=>{for(const q of ser){if(q.hid)continue;const v=q.x.y[i];if(v==null)continue;g.fillStyle=css(q.x.color);g.strokeStyle=css("--card");g.lineWidth=2;g.beginPath();g.arc(m.xp(o.cat?i:o.x[i]),m.ypx(q.x,v),big?4.5:3.6,0,7);g.fill();g.stroke()}};
  const tag=["A","B"];
  s.pins.forEach((p,k)=>{if(p<m.v0||p>m.v1)return;const i=pinIdx(cv,p),x=Math.round(m.xp(o.cat?i:o.x[i]))+.5;g.strokeStyle=css("--fg");g.lineWidth=1.2;g.beginPath();g.moveTo(x,m.MT);g.lineTo(x,m.MT+m.ph);g.stroke();dots(i,true);
-  g.fillStyle=css("--fg");g.beginPath();g.roundRect?g.roundRect(x-8,m.MT-12,16,13,3):g.rect(x-8,m.MT-12,16,13);g.fill();g.fillStyle=css("--card");g.font="700 10px Segoe UI,system-ui,sans-serif";g.textAlign="center";g.fillText(tag[k],x,m.MT-2)});
+  g.fillStyle=css("--fg");g.beginPath();g.roundRect?g.roundRect(x-8,m.MT-12,16,13,3):g.rect(x-8,m.MT-12,16,13);g.fill();g.fillStyle=css("--card");g.font=CF("700",10);g.textAlign="center";g.fillText(tag[k],x,m.MT-2)});
  // locked tooltip cards (stay until pins are cleared)
- g.font="11px Segoe UI,system-ui,sans-serif";const cards=[];
+ g.font=CF("",11);const cards=[];
  s.pins.forEach((p,k)=>{if(p<m.v0||p>m.v1)return;const i=pinIdx(cv,p),L=[(o.cat?String(o.x[i]):fmt(o.x[i]))];for(const q of ser){if(q.hid)continue;const v=q.x.y[i];if(v!=null)L.push([q.x.color,valTxt(q.x,v)+"  "+q.id])}
   const w=Math.max(...L.map((t,j)=>g.measureText(j?t[1]:t).width))+30,h=L.length*15+8,xx=m.xp(o.cat?i:o.x[i]);let cx=xx+8;if(cx+w>m.ML+m.pw)cx=xx-w-8;cards.push({k,L,w,h,cx,cy:m.MT+4})});
  if(cards.length===2){const[a,b]=cards;if(a.cx<b.cx+b.w&&b.cx<a.cx+a.w)b.cy=a.cy+a.h+6}
  for(const c of cards){g.fillStyle=css("--card");g.strokeStyle=css("--fg");g.globalAlpha=.96;g.lineWidth=1;g.beginPath();g.roundRect?g.roundRect(c.cx,c.cy,c.w,c.h,7):g.rect(c.cx,c.cy,c.w,c.h);g.fill();g.stroke();g.globalAlpha=1;g.textAlign="left";
-  c.L.forEach((t,j)=>{const y=c.cy+16+j*15;if(!j){g.fillStyle=css("--fg");g.font="600 11px Segoe UI,system-ui,sans-serif";g.fillText(tag[c.k]+" · "+t,c.cx+8,y);g.font="11px Segoe UI,system-ui,sans-serif"}else{g.fillStyle=css(t[0]);g.fillRect(c.cx+8,y-8,8,3);g.fillStyle=css("--fg");g.fillText(t[1],c.cx+20,y)}})}
+  c.L.forEach((t,j)=>{const y=c.cy+16+j*15;if(!j){g.fillStyle=css("--fg");g.font=CF("600",11);g.fillText(tag[c.k]+" · "+t,c.cx+8,y);g.font=CF("",11)}else{g.fillStyle=css(t[0]);g.fillRect(c.cx+8,y-8,8,3);g.fillStyle=css("--fg");g.fillText(t[1],c.cx+20,y)}})}
  // hover crosshair
  const i=s.hover;if(i!=null&&i<o.x.length){const xv=o.cat?i:o.x[i];if(xv>=m.v0&&xv<=m.v1){const x=Math.round(m.xp(xv))+.5;g.strokeStyle=css("--fg");g.globalAlpha=.4;g.lineWidth=1;g.beginPath();g.moveTo(x,m.MT);g.lineTo(x,m.MT+m.ph);g.stroke();g.globalAlpha=1;dots(i,false)}}
  if(s.box){const r=cv.getBoundingClientRect(),a=Math.min(s.box[0],s.box[1])-r.left,b=Math.max(s.box[0],s.box[1])-r.left;g.fillStyle=css("--acc");g.globalAlpha=.16;g.fillRect(a,m.MT,b-a,m.ph);g.globalAlpha=.8;g.strokeStyle=css("--acc");g.strokeRect(a+.5,m.MT+.5,b-a,m.ph);g.globalAlpha=1}
- if(isZoomed(cv)){g.fillStyle=css("--acc");g.font="600 10.5px Segoe UI,system-ui,sans-serif";g.textAlign="right";g.fillText("zoomed — double-click to reset",m.ML+m.pw-4,m.MT+ m.ph-6)}}
+ if(isZoomed(cv)){g.fillStyle=css("--acc");g.font=CF("600",10.5);g.textAlign="right";g.fillText("zoomed — double-click to reset",m.ML+m.pw-4,m.MT+ m.ph-6)}}
 function buildLegend(cv,ser){const lg=cv._w.querySelector(".legend");lg.innerHTML="";
  for(const q of ser){const b=document.createElement("button");b.type="button";b.className="lg";b.dataset.id=q.id;
   b.setAttribute("data-tip",(q.x.tip?q.x.tip+"\n\n":"")+q.id+(q.x.unit?" ("+q.x.unit+")":"")+"\nClick: hide / show this line.  Double-click: show only this line (again: show all).");
@@ -757,10 +777,21 @@ function wantView(key,w){if(!VIEW||!w)return;const span=w[1]-w[0];if(!(span>0)||
  for(const k of kinds){const list=vMonths(k,w[0]-padS,w[1]+padS);if(!list.length)continue;vTouch(k,list);
   if(list.every(m=>VC[k][m]||VFAIL[k+m]))continue;if(VPEND[k]){VPEND[k].again=[key,w];continue}
   const job={};VPEND[k]=job;vLoad(k,list).then(ch=>{VPEND[k]=null;if(ch){if(k==="hist")composeHist();else composeHw();if(REFRESH[tab])REFRESH[tab]()}if(job.again)wantView(job.again[0],job.again[1])})}}
+/* v2.6.1: every table's headings sit over their values: a column whose cells are right-aligned numbers (td.n, or
+   cells that are numbers / numbers with units) gets a right-aligned heading too; mixed columns stay left. */
+const NUMCELL=/^[−+\-–]?\s*[₹$€£]?[\d.,]+(\s*[%°A-Za-z/·.]+.*)?$|^–$/;
+function alignTables(){$$("table").forEach(t=>{const rows=t.rows;if(!rows||rows.length<2)return;const hr=rows[0];if(!hr.cells.length||hr.cells[0].tagName!=="TH")return;
+ const key=rows.length+":"+hr.cells.length;if(t.dataset.al===key)return;t.dataset.al=key;
+ for(let c=1;c<hr.cells.length;c++){let num=0,tot=0;for(let r=1;r<rows.length;r++){const td=rows[r].cells[c];if(!td)continue;const tx=td.textContent.trim();if(!tx)continue;tot++;if(td.classList.contains("n")||NUMCELL.test(tx))num++}
+  const right=tot>0&&num/tot>=.7;hr.cells[c].classList.toggle("n",right);for(let r=1;r<rows.length;r++){const td=rows[r].cells[c];if(td&&right)td.classList.add("n")}}})}
 /* v2.6: tile rows are balanced — the same number of tiles in every row (4 tiles: 4×1 or 2×2, never 3+1). */
 function balanceTiles(){$$(".grid.g4,.g5,.statgrid").forEach(g=>{const n=[...g.children].filter(c=>c.style.display!=="none"&&getComputedStyle(c).display!=="none").length,w=g.clientWidth;if(!n||!w)return;const min=g.classList.contains("statgrid")?200:g.closest(".g3m")?100:150;
  const maxc=Math.max(1,Math.min(n,Math.floor((w+10)/(min+10)))),rows=Math.ceil(n/maxc),c=Math.ceil(n/rows);if(g.style.getPropertyValue("--c")!==String(c))g.style.setProperty("--c",c)})}
-{let q=0;const kick=()=>{if(q)return;q=requestAnimationFrame(()=>{q=0;balanceTiles()})};new MutationObserver(kick).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:["style","hidden"]});addEventListener("resize",kick)}
+{let q=0;const kick=()=>{if(q)return;q=requestAnimationFrame(()=>{q=0;balanceTiles();alignTables()})};new MutationObserver(kick).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:["style","hidden"]});addEventListener("resize",kick)}
+/* v2.6.1: wherever a path is shown, buttons to open it (or its folder) — through the taskbar app, which knows the real
+   location; the link names a place, never a path. */
+function openBtns(t,file){return'<span class="opb"><button class="btn xs" data-open="'+t+'"'+tipA(file?"Open this file with its usual program.":"Open this folder in Explorer.")+'>Open</button>'+(file?'<button class="btn xs" data-open="'+t+'" data-sel="1"'+tipA("Open the folder that contains this file, with the file selected.")+'>Show in folder</button>':'')+'</span>'}
+document.addEventListener("click",e=>{const b=e.target.closest("[data-open]");if(!b)return;e.preventDefault();if(actionLink("open&t="+b.dataset.open+(b.dataset.sel?"&f=1":"")))toast("Opening… (if Windows asks to open “Battery Telemetry”, choose Open)","",3000)});
 function selectPre(b){const pre=b.parentNode.querySelector("pre");const r=document.createRange();r.selectNodeContents(pre);const sl=getSelection();sl.removeAllRanges();sl.addRange(r);toast("Press Ctrl+C to copy the selected command.","",4000)}
 function rangeBar(host,key,def,cb,tipTxt){
  const st=store.get("rg_"+key)||def;const box=document.createElement("div");box.className="chips";
@@ -808,9 +839,42 @@ function histBar(){if(!HIST_TABS.includes(tab))return;const sec=$("#p-"+tab),wra
  const btn=$("#hb-"+tab);if(btn)btn.onclick=()=>{if(!actionLink("rebuild"))return;btn.disabled=true;btn.textContent="Updating…";toast("Rebuilding the page with the latest history… it reloads in a few seconds. If Windows asks to open “Battery Telemetry”, choose Open.","",9000);setTimeout(()=>location.reload(),9000)}}
 $("#nav").addEventListener("click",e=>{const b=e.target.closest(".tab");if(b)setTab(b.dataset.t)});
 
+/* ───────── v2.6.1 fonts (Settings → Appearance & fonts) ─────────
+   Each text role has one CSS variable; an empty setting = the built-in default (kept here, so "Restore default" always
+   brings the original look back). Installed families come from the Windows font registrations (BOOT.fonts). */
+const FONTS=(BOOT.fonts||[]).slice();
+const FDEF={ui:'"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif',headings:'"Bahnschrift","DIN Alternate","Segoe UI Variable Display","Segoe UI",system-ui,sans-serif',numbers:'"Bahnschrift","DIN Alternate","Segoe UI Variable Display","Segoe UI",system-ui,sans-serif',mono:'"Cascadia Mono",Consolas,monospace',charts:'"Segoe UI",system-ui,sans-serif',tray:'"Segoe UI"'};
+const FDEFNAME={ui:"Segoe UI Variable Text",headings:"Bahnschrift",numbers:"Bahnschrift",mono:"Cascadia Mono",charts:"Segoe UI",tray:"Segoe UI"};
+const FPART={"VISUALIZER.font_ui":["ui","--font-ui"],"VISUALIZER.font_headings":["headings","--fig"],"VISUALIZER.font_numbers":["numbers","--font-num"],"VISUALIZER.font_mono":["mono","--mono"],"VISUALIZER.font_charts":["charts",null],"TRAY.font":["tray",null]};
+const FSUGG={ui:["Segoe UI Variable Text","Segoe UI","Aptos","Calibri","Inter","Verdana"],headings:["Bahnschrift","Segoe UI Variable Display","Rajdhani","Orbitron","Exo 2","Segoe UI Semibold"],numbers:["Bahnschrift","Cascadia Code","JetBrains Mono","Share Tech Mono","Orbitron","Segoe UI Variable Display"],mono:["Cascadia Mono","Cascadia Code","Consolas","JetBrains Mono","Fira Code","Lucida Console"],charts:["Segoe UI","Bahnschrift","Segoe UI Variable Text","Calibri","Cascadia Mono","Tahoma"],tray:["Segoe UI","Bahnschrift","Segoe UI Variable Display","Arial","Tahoma","Cascadia Mono"]};
+const FCYBER=/nerd|goku|orbitron|rajdhani|share ?tech|exo|audiowide|oxanium|quantico|chakra|aldrich|michroma|tomorrow|syncopate|electrolize|iceland|turret|vt323|major mono|space mono|space grotesk|jetbrains|cascadia|fira code|terminal|ocr|agency|bank gothic|eurostile|bahnschrift|consolas|tech|cyber|neon|digital|pixel|mono/i;
+const FSAMPLE={ui:"Battery 74 % · charging",headings:"POWER FLOW · BATTERY",numbers:"0123456789 · 52.0 W",mono:"battery_telemetry.exe 0O1lI",charts:"Dec 12 · 18:00 · 150 W",tray:"74"};
+let CFF=FDEF.charts;function CF(w,px){return(w?w+" ":"")+px+"px "+CFF}
+const fcv=document.createElement("canvas").getContext("2d");
+function fontAvail(n){if(!n)return true;if(FONTS.some(f=>f.toLowerCase()===n.toLowerCase()))return true;const t="mmmmmmmmmlli 0123 WWW";return["monospace","serif","sans-serif"].some(b=>{fcv.font="40px "+b;const a=fcv.measureText(t).width;fcv.font='40px "'+n.replace(/"/g,"")+'",'+b;return fcv.measureText(t).width!==a})}
+const fq=n=>'"'+String(n).replace(/["\\]/g,"")+'"';
+function fontVal(k){return k in pend?pend[k]:String(SRC()[k]??"")}
+function applyFonts(){const R=document.documentElement.style;for(const k in FPART){const[part,v]=FPART[k];const val=k==="TRAY.font"?"":fontVal(k).trim();const stack=val?fq(val)+","+FDEF[part]:FDEF[part];if(v)R.setProperty(v,stack);if(part==="charts"&&CFF!==stack){CFF=stack;if(typeof redrawAll==="function")redrawAll()}}}
+function fpOpt(n,part,cur,tag){return'<button type="button" class="fp-o'+(n.toLowerCase()===(cur||"").toLowerCase()?" cur":"")+'" data-fv="'+esc(n)+'" style="font-family:'+esc(fq(n))+','+(part==="mono"?"monospace":"sans-serif")+'">'+esc(n)+(tag?'<em>'+tag+'</em>':'')+'<span>'+esc(FSAMPLE[part])+'</span></button>'}
+function fontPicker(k,v){const part=FPART[k][0],cur=String(v||"").trim(),dn=FDEFNAME[part],isDef=!cur||(k==="TRAY.font"&&cur===dn);
+ const shown=cur||dn;return'<div class="fp" data-fk="'+esc(k)+'"><button type="button" class="fp-b" style="font-family:'+esc(fq(shown))+','+FDEF[part]+'">'+esc(shown)+'<small>'+(isDef?"default":"custom · "+(fontAvail(cur)?"installed":"not found: default used"))+' ▾</small></button><div class="fp-m"></div></div>'}
+function fpFill(m,k){const part=FPART[k][0],cur=fontVal(k).trim(),dn=FDEFNAME[part];
+ const inst=n=>FONTS.length?FONTS.some(f=>f.toLowerCase()===n.toLowerCase()):fontAvail(n);
+ const sug=FSUGG[part].filter((n,i)=>i===0||inst(n)).slice(0,6),cy=FONTS.filter(n=>FCYBER.test(n)&&!sug.includes(n)).slice(0,10);
+ m.innerHTML='<h4>Default</h4>'+fpOpt(dn,part,cur||dn,"original")+'<h4>Suggested for this part</h4>'+sug.filter(n=>n!==dn).map(n=>fpOpt(n,part,cur)).join("")+
+  (cy.length?'<h4>Tech / cyberpunk fonts on this PC</h4>'+cy.map(n=>fpOpt(n,part,cur)).join(""):"")+
+  '<h4>All installed fonts ('+FONTS.length+')</h4><div class="fp-row"><input class="f" placeholder="Search installed fonts…" data-fs></div><div data-fa><button type="button" class="btn sm" data-fall>Show all '+FONTS.length+' fonts</button></div>'+
+  '<h4>Custom</h4><div class="fp-row"><input class="f" placeholder="Exact font name" data-fc value="'+esc(cur&&!FONTS.includes(cur)?cur:"")+'"><button type="button" class="btn sm" data-fcu>Use</button></div><div class="note" data-fcn style="margin:0 4px"></div>';}
+document.addEventListener("click",e=>{const fp=e.target.closest(".fp");$$(".fp.open").forEach(x=>{if(x!==fp)x.classList.remove("open")});if(!fp)return;const k=fp.dataset.fk,m=fp.querySelector(".fp-m");
+ if(e.target.closest(".fp-b")){const o=fp.classList.toggle("open");if(o)fpFill(m,k);return}
+ const opt=e.target.closest(".fp-o");if(opt){const part=FPART[k][0],v=opt.dataset.fv;edit(k,v===FDEFNAME[part]&&k!=="TRAY.font"?"":v);applyFonts();fp.classList.remove("open");renderSettings();return}
+ if(e.target.closest("[data-fall]")){const L=m.querySelector("[data-fa]");L.innerHTML=FONTS.map(n=>fpOpt(n,FPART[k][0],fontVal(k))).join("")||'<p class="note">No font list available.</p>';return}
+ if(e.target.closest("[data-fcu]")){const n=m.querySelector("[data-fc]").value.trim(),note=m.querySelector("[data-fcn]");if(!n)return;const er=validate(SBY[k],n);if(er){note.textContent=er;return}
+  if(!fontAvail(n)){note.textContent="“"+n+"” is not installed on this PC (the page would fall back to the default). Check the exact name in Windows Settings → Personalisation → Fonts.";return}edit(k,n);applyFonts();fp.classList.remove("open");renderSettings()}});
+document.addEventListener("input",e=>{const t=e.target;if(t.dataset&&"fs" in t.dataset){const fp=t.closest(".fp"),k=fp.dataset.fk,q=t.value.trim().toLowerCase();const L=fp.querySelector("[data-fa]");L.innerHTML=(q?FONTS.filter(n=>n.toLowerCase().includes(q)).slice(0,60):[]).map(n=>fpOpt(n,FPART[k][0],fontVal(k))).join("")||(q?'<p class="note">No installed font matches.</p>':'<button type="button" class="btn sm" data-fall>Show all '+FONTS.length+' fonts</button>')}});
 /* ───────── theme ───────── */
 const THEMES=["auto","dark","light"];let themeI=THEMES.indexOf(store.get("theme")||BOOT.config["VISUALIZER.theme"]||"auto");if(themeI<0)themeI=0;
-function applyTheme(){const t=THEMES[themeI];const dark=t==="dark"||(t==="auto"&&matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.dataset.theme=dark?"dark":"light";
+function applyTheme(){applyFonts();const t=THEMES[themeI];const dark=t==="dark"||(t==="auto"&&matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.dataset.theme=dark?"dark":"light";
  const fx=String(SRC()["VISUALIZER.accent"]||"subtle");document.documentElement.dataset.fx=["off","subtle","full"].includes(fx)?fx:"subtle";$("#themebtn").textContent="Theme: "+t;redrawAll()}
 $("#themebtn").onclick=()=>{themeI=(themeI+1)%3;store.set("theme",THEMES[themeI]);applyTheme();
  /* v2.6: the same theme is used by the taskbar menu — store it in config.ini once the clicking stops */
@@ -881,7 +945,7 @@ function actionLink(a){if(!live||!live.nonce){toast("The monitoring service is n
 $("#pollbtn").onclick=async()=>{if(!actionLink("poll"))return;const b=$("#pollbtn"),t0=live&&live.ts;b.disabled=true;b.textContent="Polling…";toast("Asked the service to poll now. If Windows asks to open “Battery Telemetry”, choose Open.","",4000);
  for(let i=0;i<8;i++){await new Promise(r=>setTimeout(r,1000));await pull(true);if(live&&live.ts>t0)break}b.disabled=false;b.textContent="Poll now"};
 $("#toolsbtn").onclick=e=>{let m=$("#toolsmenu");if(m){m.remove();return}m=document.createElement("div");m.id="toolsmenu";m.className="card";m.style.cssText="position:fixed;top:54px;right:150px;z-index:50;padding:6px;display:flex;flex-direction:column;gap:4px";
- [["menu","Open control menu (administrator)…"],["config","Edit config.ini"],["logs","Open logs folder"]].forEach(([a,t])=>{const b=document.createElement("button");b.className="btn sm";b.textContent=t;b.onclick=()=>{m.remove();actionLink(a)};m.appendChild(b)});document.body.appendChild(m);setTimeout(()=>document.addEventListener("click",function f(ev){if(!m.contains(ev.target)){m.remove()}document.removeEventListener("click",f)},{once:false}),0)};
+ [["menu","Open control menu (administrator)…"],["config","Edit config.ini"],["logs","Open logs folder"],["open&t=daemon_log","Open daemon.log (service log)"],["open&t=alert_log","Open ALERT.txt (alert log)"],["open&t=exports","Open exports folder"],["open&t=backups","Open update backups"]].forEach(([a,t])=>{const b=document.createElement("button");b.className="btn sm";b.textContent=t;b.onclick=()=>{m.remove();actionLink(a)};m.appendChild(b)});document.body.appendChild(m);setTimeout(()=>document.addEventListener("click",function f(ev){if(!m.contains(ev.target)){m.remove()}document.removeEventListener("click",f)},{once:false}),0)};
 $("#refresh").onclick=async()=>{const b=$("#refresh");if(b.disabled)return;b.disabled=true;const t=b.textContent;b.textContent="Refreshing…";const t0=performance.now();
  try{await pull(true);const age=live?Math.max(0,Date.now()/1e3-live.ts):null;await new Promise(r=>setTimeout(r,Math.max(0,400-(performance.now()-t0))));
   if(liveErr||!live)toast("No live data: is the service running?","bad",5000);else toast("Updated ✓ — service data is "+ago(age)+" old","ok",2500)}finally{b.disabled=false;b.textContent=t}};
@@ -1407,17 +1471,25 @@ BUILD.data=function(){
   step("Monthly 7-Zip archives of raw Open Hardware Monitor logs","Needs 7-Zip ("+(I.seven_zip?"found":"<b>not found</b>: install 7-Zip or set <code>seven_zip_path</code> under [ARCHIVAL]")+"). Currently <b>"+(arcOn?"on":"off")+"</b> (Settings → Laptop telemetry). Each closed month of loose daily CSVs becomes <code>"+esc(I.archive_dir||"archives")+"\\ohm\\OHM_YYYY-MM.7z</code> and is tested before anything else happens. "+(del?"The loose CSVs of an archived month are then deleted, but only days already imported into this app's history; the rest stay until imported.":"The loose CSVs are kept (<code>archive_delete_originals = false</code> in config.ini).")+" Days that are only inside OpenHardwareMonitor.zip are already compressed and stay as they are. Press <b>Archive closed months</b> to run it now."),
   step("Missing plug history and Smart Life cloud statistics","Missing plug periods: taskbar icon → Tools → Fetch missing plug history. Smart Life / Tuya cloud history: Tools ▾ → control menu (administrator) → Cloud tools."),
   step("Every reading as a spreadsheet (CSV)","The Explorer’s CSV button saves what the page shows. For every recorded reading of whole months (battery, both plugs: volts, milliamps, watts, energy counter), "+CP.replace("Open","open")+" (change the months as needed):"+cmd(exe+' export csv "%USERPROFILE%\\Desktop\\battery_'+new Date().toISOString().slice(0,7)+'.csv" --from '+new Date().toISOString().slice(0,7)+' --to '+new Date().toISOString().slice(0,7))+"Leave out <code>--from</code> and <code>--to</code> for everything. The file opens in Excel."),
-  step("Where everything is","History and logs: <code>"+esc(BOOT.logDir)+"</code><br>Dashboard page (and the temporary detail files of the open page, in its <code>view</code> folder, replaced each time the dashboard opens): <code>"+esc(BOOT.exportDir)+"</code><br>Program and config.ini: <code>"+esc(BOOT.exeDir)+"</code><br>A logs ZIP for support: taskbar icon → Tools → Create logs ZIP.")].join("");
+  step("Where everything is","History and logs: <code>"+esc(BOOT.logDir)+"</code>"+openBtns("logs")+
+   "<br>Service log (everything the service did, warnings and errors): <code>"+esc(BOOT.logDir)+"\\daemon.log</code>"+openBtns("daemon_log",1)+
+   "<br>Alert log: <code>"+esc(BOOT.logDir)+"\\ALERT.txt</code>"+openBtns("alert_log",1)+
+   "<br>Dashboard page and exports: <code>"+esc(BOOT.exportDir)+"</code>"+openBtns("exports")+" (the open page’s temporary detail files are in its <code>view</code> folder, replaced each time the dashboard opens)"+
+   "<br>Program and config.ini: <code>"+esc(BOOT.exeDir)+"</code>"+openBtns("program")+" · config.ini"+openBtns("config",1)+
+   (I.archive_dir?"<br>Archives: <code>"+esc(I.archive_dir)+"</code>"+openBtns("archives"):"")+
+   (ohm?"<br>Open Hardware Monitor logs: <code>"+esc(ohm)+"</code>"+openBtns("ohm"):"")+
+   "<br>Update backups: <code>C:\\ProgramData\\BatteryTelemetry\\backups</code>"+openBtns("backups")+
+   "<br>A logs ZIP for support: taskbar icon → Tools → Create logs ZIP.")].join("");
  $$("#d-guide .cpy").forEach(b=>b.onclick=()=>{const t=b.dataset.c;const ok=()=>{b.textContent="Copied ✓";setTimeout(()=>b.textContent="Copy",1600)};
   if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(ok,()=>{selectPre(b)});else selectPre(b)});
  REFRESH.data()};
 REFRESH.data=function(){const I=BOOT.hwinfo||{},hn=live&&live.hwnow||{},S=hn.sources||{},J=hn.job;
- setHTML($("#d-src"),'<dl class="kv"><dt>Open Hardware Monitor folder</dt><dd>'+(I.ohm_dir?esc(I.ohm_dir):'<span class="note">not set — see Manual steps</span>')+'</dd>'+
+ setHTML($("#d-src"),'<dl class="kv"><dt>Open Hardware Monitor folder</dt><dd>'+(I.ohm_dir?esc(I.ohm_dir)+openBtns("ohm"):'<span class="note">not set — see Manual steps</span>')+'</dd>'+
   '<dt'+tipA("Native readings are used first; Open Hardware Monitor fills in whatever they do not provide.")+'>NVIDIA GPU (native, NVML)</dt><dd>'+(S.nvml?"✔ in use":I.native_gpu==="off"?"– switched off (Settings → Laptop telemetry)":"– not in use now"+(I.native_gpu==="auto"?" (on battery it is read only while Open Hardware Monitor runs, so a sleeping GPU stays asleep; or no NVIDIA GPU/driver)":" (no NVIDIA GPU or driver found)"))+'</dd>'+
-  '<dt>CPU (native, Windows Energy Meter)</dt><dd>'+(S.energy_meter?"✔ in use":I.native_cpu===false?"– switched off":"– not offered by this laptop (Open Hardware Monitor supplies CPU power)")+'</dd>'+
+  '<dt>CPU (native, Windows Energy Meter)</dt><dd>'+(S.energy_meter?"✔ in use":I.native_cpu===false?"– switched off":"– Windows offers no CPU-power counters on this laptop. The CPU power shown comes from Open Hardware Monitor, which reads the processor’s own energy counter (Intel RAPL, a register inside the CPU) through its kernel driver WinRing0. This program deliberately loads no kernel driver: Microsoft Defender lists WinRing0 as a vulnerable driver. The value is the CPU’s own estimate (reported), not a measurement at the wall.")+'</dd>'+
   '<dt>Open Hardware Monitor (backup)</dt><dd>'+(S.ohm?"✔ receiving readings (fills the gaps)":"– no fresh log rows"+(I.ohm_dir?"":" (not running)"))+'</dd><dt>Power topology</dt><dd>'+(I.topology==="separate"?"plugs on separate sockets":"charger plugged into the Always-On Socket")+'</dd><dt>Adapter efficiency</dt><dd>'+Math.round((I.charger_efficiency||.88)*100)+' % (estimate)</dd></dl>');
  const pct=J&&J.total?Math.round(J.done/J.total*100):0;
- setHTML($("#d-job"),J?('<p><b>'+(J.kind==="archive"?"Archive":"Import")+(J.running?" running":" finished")+'</b>'+(J.running?' — '+J.done+' / '+J.total+(J.current?' · '+esc(J.current):''):'')+'</p>'+(J.running?'<div class="prog"><i style="width:'+pct+'%"></i></div>':'')+(J.summary?'<p class="note">'+esc(J.summary)+'</p>':'')+(J.errors?'<p class="note">⚠ '+J.errors+' problem(s): see daemon.log</p>':''))
+ setHTML($("#d-job"),J?('<p><b>'+(J.kind==="archive"?"Archive":"Import")+(J.running?" running":" finished")+'</b>'+(J.running?' — '+J.done+' / '+J.total+(J.current?' · '+esc(J.current):''):'')+'</p>'+(J.running?'<div class="prog"><i style="width:'+pct+'%"></i></div>':'')+(J.summary?'<p class="note">'+esc(J.summary)+'</p>':'')+(J.errors?'<p class="note">⚠ '+J.errors+' problem(s): see daemon.log'+openBtns("daemon_log",1)+'</p>':''))
   :'<p class="note">No import or archive job since the service started. Imported so far: '+(I.days_imported||0)+' of '+(I.days_available||0)+' days.</p>');
  if(!$("#d-arc"))return;$("#d-imp").disabled=$("#d-arc").disabled=!!(J&&J.running);
  const A=I.archives||[];if(A.length&&!$("#d-arcl")){const d=document.createElement("p");d.id="d-arcl";d.className="note";d.textContent="Archives: "+A.map(a=>a[0]+" ("+dec(a[1]/1e6,1)+" MB)").join(" · ");$("#d-job").after(d)}};
@@ -1466,7 +1538,7 @@ BUILD.cloud=function(){
  $("#c-met").onchange=REFRESH.cloud;$("#c-evc").onchange=$("#c-evs").oninput=()=>REFRESH.cloud(true);
  $("#c-csv").onclick=()=>{const o=BUILD.cloud.cv._o;download("cloud_"+$("#c-met").value+"_"+$("#c-gran").value+".csv","period,value\n"+o.x.map((k,i)=>k+","+(o.series[0].y[i]==null?"":o.series[0].y[i])).join("\n"))};
  fill();REFRESH.cloud()};
-function download(name,text,type){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type:type||"text/csv"}));a.download=name;a.click()}
+function download(name,text,type){const a=document.createElement("a");/* v2.6.1: CSV with a UTF-8 byte-order mark so Excel shows ₹ ° µ – correctly */a.href=URL.createObjectURL(new Blob([(!type||type==="text/csv")&&!text.startsWith("\ufeff")?"\ufeff"+text:text],{type:type||"text/csv"}));a.download=name;a.click()}
 REFRESH.cloud=function(evOnly){
  if(!CL.length)return;const d=CL[+$("#c-dev").value],g=$("#c-gran").value,m=$("#c-met").value,w=BUILD.cloud.rg.window();
  if(!evOnly){const ser=(d[g]||{})[m]||{};const toT=k=>Date.parse((k.length===7?k+"-15":k.length===10?k:k.replace(" ","T"))+(k.length>10?":00":"T12:00:00"))/1e3;
@@ -1547,7 +1619,7 @@ REFRESH.explorer=function(){
     card("Laptop — CPU and GPU power (W)",{key:"x_hw",h:200,x:hx,gap:sp>70*86400?7300:sp>4*86400?1300:200,explain:"Power the CPU package and the NVIDIA GPU report about themselves (from Open Hardware Monitor logs and the service’s own readings). Details on the Laptop page.",series:[{y:col("cpu_w"),color:"--w1",unit:"W",label:"CPU package",tip:"Reported by the CPU (RAPL)."},{y:col("gpu_w"),color:"--w2",unit:"W",label:"NVIDIA GPU",tip:"Reported by the NVIDIA driver."},{y:col("cpu_load"),color:"--i",unit:"%",label:"CPU load",axis:1,dec:0}]})}}}};
 
 /* ───────── SETTINGS ───────── */
-const GROUPS=[["telemetry","Laptop telemetry & power flow","Component power sources, history import, archives and the power-flow model."],["charging","Smart charging","Automatic charger control from the battery level."],["plugs","Plugs & manual control","Names, polling, always-on behaviour and manual holds."],["monitoring","Monitoring","How often data is collected and logged."],["network","Network","How the service waits for Wi-Fi before talking to plugs."],["dashboard","Dashboard","Live updates, appearance and electricity tariff."],["taskbar","Taskbar icon","Notifications, tooltip content, font and colours (this PC user only)."],["archive","Archive","Long-term storage housekeeping."]];
+const GROUPS=[["telemetry","Laptop telemetry & power flow","Component power sources, history import, archives and the power-flow model."],["charging","Smart charging","Automatic charger control from the battery level."],["plugs","Plugs & manual control","Names, polling, always-on behaviour and manual holds."],["monitoring","Monitoring","How often data is collected and logged."],["network","Network","How the service waits for Wi-Fi before talking to plugs."],["dashboard","Dashboard","Live updates and electricity tariff."],["appearance","Appearance & fonts","Theme, accent style and the font of every part of the dashboard and the taskbar icon."],["taskbar","Taskbar icon","Notifications, tooltip content, font and colours (this PC user only)."],["archive","Archive","Long-term storage housekeeping."]];
 /* key → [group, label, short description, detailed tooltip] */
 const TXT={
 "SMART_CHARGING_AUTOMATION.enabled":["charging","Smart charging","Turn the charger plug on and off automatically.","Master switch. ON: the service switches the charger plug ON when the battery drops to the lower limit and OFF at the upper limit, keeping the battery between them, which slows wear. OFF: the plug is never touched by charging logic (always-on enforcement and manual holds still work). Takes effect within one polling cycle."],
@@ -1581,14 +1653,19 @@ const TXT={
 "BACKFILL.auto_fetch":["data","Fetch missing history automatically","The tray applet starts the fetch by itself.","Needs your saved Tuya credentials file. When off, use the tray menu item Fetch missing plug history now."],
 "VISUALIZER.live_updates":["dashboard","Live updates","Auto-refresh counters and graphs.","ON: this page re-reads the live data every few seconds and updates counters and graphs by itself. OFF: the page shows a snapshot and only updates when you press Refresh (saves a little CPU/disk). The service keeps recording either way."],
 "VISUALIZER.live_interval_seconds":["dashboard","Live refresh every (s)","How often the page refreshes.","Seconds between automatic refreshes. The service writes new data once per polling cycle, so values below the polling interval show no extra change."],
-"VISUALIZER.theme":["dashboard","Appearance","auto follows Windows.","auto = follow the Windows light/dark setting; dark or light = fixed. The Theme button in the top bar overrides this on this browser."],
-"VISUALIZER.accent":["dashboard","Accent style","Tech-style accents: off, subtle or full.","off = plain; subtle = thin cyan/magenta accent lines, angled tile corners and highlighted section labels; full = also a deep-blue dark palette, a faint background grid and soft glow on the main live numbers. All of it is static styling (no animation), so it costs no extra power."],
+"VISUALIZER.theme":["appearance","Appearance","auto follows Windows.","auto = follow the Windows light/dark setting; dark or light = fixed. The Theme button in the top bar overrides this on this browser."],
+"VISUALIZER.font_ui":["appearance","Text font","Labels, notes, tables, tooltips, menus and messages.","The font for ordinary text everywhere on the dashboard. Default: Segoe UI Variable Text (the Windows 11 text font; on Windows 10 Segoe UI is used)."],
+"VISUALIZER.font_headings":["appearance","Headings & labels font","Section titles, card titles, tile labels.","Default: Bahnschrift (Windows' DIN-style font)."],
+"VISUALIZER.font_numbers":["appearance","Numbers font","Big values on tiles, the battery %, numeric table columns.","Default: Bahnschrift. Fonts with equal-width digits keep changing numbers steady."],
+"VISUALIZER.font_mono":["appearance","Monospace font","Commands, paths, time stamps in logs, worked calculations.","Default: Cascadia Mono (falls back to Consolas)."],
+"VISUALIZER.font_charts":["appearance","Chart font","Axis labels, legends and tooltips drawn inside the graphs.","Default: Segoe UI."],
+"VISUALIZER.accent":["appearance","Accent style","Tech-style accents: off, subtle or full.","off = plain; subtle = thin cyan/magenta accent lines, angled tile corners and highlighted section labels; full = also a deep-blue dark palette, a faint background grid and soft glow on the main live numbers. All of it is static styling (no animation), so it costs no extra power."],
 "VISUALIZER.default_range":["dashboard","Default period","Time range chips start on.","The preselected period for history charts when you have not chosen one yet."],
 "VISUALIZER.currency_symbol":["dashboard","Currency symbol","Shown before costs.","Up to 4 characters, e.g. ₹, $, €."],
 "VISUALIZER.cost_per_kwh":["dashboard","Electricity price (per kWh)","Used for cost estimates.","Price of one kilowatt-hour in your currency. Costs on the Energy and Plugs tabs are energy × this price. Find it on your electricity bill."],
 "VISUALIZER.auto_launch_browser":["dashboard","Open dashboard automatically","Open in the browser when generated.","ON: the 'dashboard' command and the tray menu open the page in your browser immediately. OFF: the file is only created."],
 "TELEMETRY.topology":["telemetry","Plug arrangement","chain = charger plug is plugged into the Always-On Socket.","chain: the laptop charger plug is plugged INTO the Always-On Socket, so the socket's reading includes the charger; 'other devices' = socket − charger and the power-flow diagram shows Mains → Always-On Socket → Charger → Laptop. separate: the two plugs are on different wall sockets."],
-"TELEMETRY.charger_efficiency":["telemetry","AC adapter efficiency","Used to estimate the laptop's draw on AC.","On AC the laptop's own consumption is estimated as charger-plug power × this efficiency − battery charging power. Typical laptop adapters: 0.85–0.92. On battery the draw is read directly from the battery."],
+"TELEMETRY.charger_efficiency":["telemetry","AC adapter efficiency","Used to estimate the laptop's draw on AC.","On AC the laptop's own consumption is estimated as charger-plug power × this efficiency − battery charging power. Default 0.88: the minimum average efficiency (over 25/50/75/100 % load) that the US DoE Level VI rule requires of 49–250 W adapters, which is what the “VI” mark on a Level VI adapter label certifies. Real efficiency at a given load is usually at or a little above that; no manufacturer figure for its change with age is published, so the value is not adjusted for age. If you measure your adapter (watt-meter at the wall vs. DC output), enter your own figure. On battery the draw is read directly from the battery."],
 "TELEMETRY.native_gpu":["telemetry","Native NVIDIA GPU readings","auto = only when Open Hardware Monitor gives none.","Reads GPU power through NVIDIA's own library (nvml.dll, part of the driver). auto avoids waking a sleeping GPU on Optimus laptops when Open Hardware Monitor already supplies the value; on = always; off = never."],
 "TELEMETRY.native_cpu":["telemetry","Native CPU power readings","Windows Energy Meter counters, if present.","Uses the Windows 'Energy Meter' performance counters for CPU package / cores / graphics / memory power when Open Hardware Monitor is not running. Many laptops do not expose them; the Data & archives page shows whether yours does."],
 "TELEMETRY.auto_collect":["telemetry","Import new history daily","Open Hardware Monitor days → own history.","Once a day (10 minutes after the service starts) new complete days of Open Hardware Monitor logs are added to this app's own per-minute history at background priority. Already-imported days are skipped."],
@@ -1602,8 +1679,8 @@ const TXT={
 "TRAY.notify_alerts":["taskbar","Show service alerts","Pop-ups for service problems.","Show the service's alerts (plug unreachable, emergency charging, flapping plug…) as notifications."],
 "TRAY.tooltip_plugs":["taskbar","Plugs in the icon tooltip","Add plug states to the hover text.","Hovering the taskbar icon also lists each plug's state and power."],
 "TRAY.tooltip_rate":["taskbar","Rate in the icon tooltip","Add the mAh rate to the hover text.","Hovering the taskbar icon shows the charge/discharge rate in mAh per hour and the time remaining."],
-"TRAY.font":["taskbar","Icon font","Font of the battery number.","Name of an installed font for the number in the taskbar icon, e.g. Segoe UI (matches the Windows clock), Times New Roman, Georgia, Bahnschrift. Unknown names fall back to Segoe UI."],
-"TRAY.font_bold":["taskbar","Bold digits","Heavier number, easier to read at 16 px.","Draw the number in bold. Recommended at normal DPI; thin fonts may look better regular on very high-DPI screens."],
+"TRAY.font":["appearance","Icon font","Font of the battery number.","Name of an installed font for the number in the taskbar icon, e.g. Segoe UI (matches the Windows clock), Times New Roman, Georgia, Bahnschrift. Unknown names fall back to Segoe UI."],
+"TRAY.font_bold":["appearance","Bold digits","Heavier number, easier to read at 16 px.","Draw the number in bold. Recommended at normal DPI; thin fonts may look better regular on very high-DPI screens."],
 "TRAY.charging_color":["taskbar","Charging colour","Number colour while charging.","Colour of the taskbar number while the battery is charging."],
 "TRAY.discharging_color":["taskbar","Discharging colour","Number colour on battery.","Colour of the number on battery. White suits a dark taskbar; choose black for a light taskbar."],
 "TRAY.low_color":["taskbar","Low-battery colour","Number colour when low.","Colour of the number at or below the low-battery level."]};
@@ -1616,11 +1693,12 @@ function normVal(s,v){v=String(v).trim();switch(s.kind){case"bool":return/^(1|tr
 function validate(s,v){v=String(v).trim();
  switch(s.kind){case"int":case"intzero":{if(!/^-?\d+$/.test(v))return"whole number required";const n=+v;if(s.kind==="intzero"&&n===0)return"";if(n<s.min||n>s.max)return"allowed: "+(s.kind==="intzero"?"0 or ":"")+s.min+" – "+s.max;return""}
  case"float":{const n=parseFloat(v);if(!isFinite(n)||!/^-?\d*\.?\d+$/.test(v))return"number required";return n<s.min||n>s.max?"allowed: "+s.min+" – "+s.max:""}
+ case"font":return v.length>s.maxlen?"at most "+s.maxlen+" characters":/^[\p{L}\p{N} \-_.'&+()]*$/u.test(v)?"":"letters, digits, spaces and - _ . ' & + ( ) only";
  case"text":return!v?"must not be empty":v.length>s.maxlen?"at most "+s.maxlen+" characters":"";
  case"color":return/^#?[0-9a-f]{6}$/i.test(v)?"":"use a colour like #22C55E";
  case"intlist":{const p=v.split(",").map(x=>x.trim()).filter(Boolean);for(const x of p){if(!/^\d+$/.test(x)||+x<s.min||+x>s.max)return"each value "+s.min+" – "+s.max}return p.length>s.maxcount?"at most "+s.maxcount+" values":""}
  case"enum":return s.opts.includes(v)?"":"choose one of the options";default:return""}}
-BUILD.alerts=function(){$("#p-alerts").innerHTML='<div class="wrap"><div class="card"><h3>Alert history <i id="al-n"></i></h3>'+
+BUILD.alerts=function(){$("#p-alerts").innerHTML='<div class="wrap"><div class="card"><h3>Alert history <i id="al-n"></i><span class="sp"></span><span class="note">full service log: daemon.log</span>'+openBtns("daemon_log",1)+'<span class="note">alert log: ALERT.txt</span>'+openBtns("alert_log",1)+'</h3>'+
  '<div class="row" style="margin-bottom:10px"><div class="seg" id="al-lv"'+tipA("Show only alerts of this level.")+'><button data-l="all" class="on">All</button><button data-l="crit"'+tipA("Critical: needs action now (for example battery critically low).")+'>Critical</button><button data-l="warn"'+tipA("Warnings: something did not work as intended and was handled or retried.")+'>Warnings</button><button data-l="info"'+tipA("Information: things worth knowing, no action needed.")+'>Info</button></div>'+
  '<input class="f" id="al-q" placeholder="Search alerts…" aria-label="Search alerts"'+tipA("Filter by any word in the title or text, for example a code like BT-C204.")+'><label class="note"'+tipA("Identical alerts that repeat (same title and text pattern) are shown once with a count and the time of the latest one.")+'><input type="checkbox" id="al-grp" checked> group repeats</label></div><div id="al-list"></div><p class="note">Alerts are also shown as Windows notifications (Settings → Taskbar icon). This list keeps the latest 100.</p></div></div>';
  const st={lv:"all",q:"",grp:true};BUILD.alerts.st=st;
@@ -1640,6 +1718,7 @@ BUILD.settings=function(){
  renderSettings()};
 function ctlHTML(s,v,k){
  const id='id="s_'+k.replace(/\W/g,"_")+'" data-k="'+esc(k)+'"';
+ if(FPART[k])return fontPicker(k,v);
  switch(s.kind){
  case"bool":return'<label class="sw"><input type="checkbox" '+id+(normVal(s,v)==="true"?" checked":"")+'><i></i></label>';
  case"enum":if(k.startsWith("CONTROL."))return'<div class="seg" '+id+'>'+HOLDS.map(h=>'<button type="button" data-v="'+h[0]+'" class="'+(v===h[0]?"on":"")+'"'+tipA(h[2])+'>'+h[1]+'</button>').join("")+'</div>';
@@ -1651,10 +1730,11 @@ function renderSettings(){
  $$("#snav button").forEach(b=>b.classList.toggle("on",b.dataset.g===sgroup));
  const keys=SCHEMA.map(s=>s.key).filter(k=>TXT[k]&&TXT[k][0]===sgroup),g=GROUPS.find(x=>x[0]===sgroup);
  $("#sbody").innerHTML='<div class="card"><h3>'+g[1]+'</h3><div class="note" style="margin:-4px 0 6px">'+g[2]+'</div>'+keys.map(k=>{const s=SBY[k],t=TXT[k],v=k in pend?pend[k]:curVal(k);
-  return'<div class="srow'+(k in pend?" chg":"")+'" data-row="'+esc(k)+'"><div class="l"><b'+tipA(t[3])+'>'+esc(t[1])+'<span class="info">i</span></b><small>'+esc(t[2])+'</small></div><div class="ctl"'+tipA(t[3]+"\n\nCurrent: "+curVal(k)+" · default: "+s.def+(s.kind==="int"||s.kind==="float"?" · allowed: "+s.min+" – "+s.max:""))+'>'+ctlHTML(s,v,k)+'</div><div class="err" id="e_'+k.replace(/\W/g,"_")+'"></div></div>'}).join("")+'<div class="row" style="margin-top:12px"><button class="btn sm" id="s-defaults"'+tipA("Put every setting on this page back to its built-in default value (not applied until you press Apply).")+'>Reset this page to defaults</button></div></div>';
- $("#sbody").insertAdjacentHTML("beforeend",'<div class="card" style="margin-top:12px"><h3>Fixed in config.ini <i>not changeable from this page, on purpose</i></h3><div class="note">These can break the connection to your plugs or move your data, so they are only edited in <code>config.ini</code> (or with the control menu) — never through a web link:</div><table><tr><td'+tipA("IP address, device id, local key and protocol version of each plug. Keys are secret and are never shown or logged.")+'>Plug addresses, device ids, local keys, protocol</td><td>[SMART_PLUG_1] / [SMART_PLUG_2]</td></tr><tr><td'+tipA("Where logs, archives and exports are stored.")+'>Folders</td><td>log_directory, archive_directory, export_directory<br><span class="note">Logs now: '+esc(BOOT.logDir||"")+'</span></td></tr><tr><td'+tipA("Archiving tool path and whether originals are removed after archiving.")+'>Archiving</td><td>seven_zip_path, delete_after_archive</td></tr></table><div class="row" style="margin-top:10px;gap:8px"><button class="btn sm" id="fx-cfg"'+tipA("Open config.ini in Notepad. The service applies a saved change within about 1-2 seconds, exactly like a change made here.")+'>Edit config.ini</button><button class="btn sm" id="fx-menu"'+tipA("Open the control menu as administrator (Windows asks for permission).")+'>Open control menu (administrator)</button></div></div>');
+  return'<div class="srow'+(k in pend?" chg":"")+'" data-row="'+esc(k)+'"><div class="l"><b'+tipA(t[3])+'>'+esc(t[1])+'<span class="info">i</span></b><small>'+esc(t[2])+'</small></div><div class="ctl"'+tipA(t[3]+"\n\nCurrent: "+curVal(k)+" · default: "+s.def+(s.kind==="int"||s.kind==="float"?" · allowed: "+s.min+" – "+s.max:""))+'>'+ctlHTML(s,v,k)+'</div><div class="err" id="e_'+k.replace(/\W/g,"_")+'"></div></div>'}).join("")+'<div class="row" style="margin-top:12px">'+(sgroup==="appearance"?'<button class="btn sm" id="s-fdef"'+tipA("Put every font back to its original default (the dashboard and the taskbar icon). Not applied until you press Apply.")+'>Restore all original fonts</button>':'')+'<button class="btn sm" id="s-defaults"'+tipA("Put every setting on this page back to its built-in default value (not applied until you press Apply).")+'>Reset this page to defaults</button></div></div>';
+ $("#sbody").insertAdjacentHTML("beforeend",'<div class="card" style="margin-top:12px"><h3>Fixed in config.ini <i>not changeable from this page, on purpose</i></h3><div class="note">These can break the connection to your plugs or move your data, so they are only edited in <code>config.ini</code> (or with the control menu) — never through a web link:</div><table><tr><td'+tipA("IP address, device id, local key and protocol version of each plug. Keys are secret and are never shown or logged.")+'>Plug addresses, device ids, local keys, protocol</td><td>[SMART_PLUG_1] / [SMART_PLUG_2]</td></tr><tr><td'+tipA("Where logs, archives and exports are stored.")+'>Folders</td><td>log_directory, archive_directory, export_directory<br><span class="note">Logs now: '+esc(BOOT.logDir||"")+'</span>'+openBtns("logs")+'<br><span class="note">Exports now: '+esc(BOOT.exportDir||"")+'</span>'+openBtns("exports")+'<br><span class="note">Service log: daemon.log</span>'+openBtns("daemon_log",1)+'</td></tr><tr><td'+tipA("Archiving tool path and whether originals are removed after archiving.")+'>Archiving</td><td>seven_zip_path, delete_after_archive</td></tr></table><div class="row" style="margin-top:10px;gap:8px"><button class="btn sm" id="fx-cfg"'+tipA("Open config.ini in Notepad. The service applies a saved change within about 1-2 seconds, exactly like a change made here.")+'>Edit config.ini</button><button class="btn sm" id="fx-menu"'+tipA("Open the control menu as administrator (Windows asks for permission).")+'>Open control menu (administrator)</button></div></div>');
  $("#fx-cfg").onclick=()=>actionLink("config");$("#fx-menu").onclick=()=>actionLink("menu");
- $("#s-defaults").onclick=()=>{keys.forEach(k=>edit(k,SBY[k].def));renderSettings()}}
+ $("#s-defaults").onclick=()=>{keys.forEach(k=>edit(k,SBY[k].def));applyFonts();renderSettings()};
+ const fd=$("#s-fdef");if(fd)fd.onclick=()=>{Object.keys(FPART).forEach(k=>{if(SBY[k])edit(k,SBY[k].def)});applyFonts();renderSettings()}}
 function edit(k,v){const s=SBY[k],e=validate(s,v);const er=$("#e_"+k.replace(/\W/g,"_")),el=$('[data-k="'+k+'"]');if(er)er.textContent=e;if(el)el.classList.toggle("bad-v",!!e);
  const nv=e?String(v):normVal(s,v);if(!e&&nv===normVal(s,curVal(k)))delete pend[k];else pend[k]=nv;const row=$('[data-row="'+k+'"]');if(row)row.classList.toggle("chg",k in pend);bar()}
 function bar(){const n=Object.keys(pend).length,bad=Object.keys(pend).some(k=>validate(SBY[k],pend[k]));$("#applymsg").textContent=n+" unsaved change"+(n===1?"":"s")+(bad?" — fix the highlighted values":"");$("#applybtn").disabled=bad;$("#applybar").classList.toggle("show",tab==="settings"&&n>0)}
@@ -1662,9 +1742,9 @@ document.addEventListener("input",e=>{const t=e.target;if(t.dataset&&t.dataset.c
  if(!t.dataset||!t.dataset.k||tab!=="settings")return;const k=t.dataset.k,s=SBY[k];if(!s)return;edit(k,s.kind==="bool"?(t.checked?"true":"false"):t.value);
  if(s.kind==="color"){const tx=$('[data-c="'+k+'"]');if(tx)tx.value=t.value.toUpperCase()}});
 document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest(".seg[data-k] button");if(!b||tab!=="settings")return;const k=b.parentNode.dataset.k;edit(k,b.dataset.v);$$("button",b.parentNode).forEach(x=>x.classList.toggle("on",x===b))});
-$("#discard").onclick=()=>{pend={};if(built.settings)renderSettings();bar()};
+$("#discard").onclick=()=>{pend={};applyFonts();if(built.settings)renderSettings();bar()};
 REFRESH.settings=function(){ // live data changed: refresh untouched rows only
- if(document.activeElement&&document.activeElement.dataset&&document.activeElement.dataset.k)return;renderSettings();bar()};
+ if(document.activeElement&&document.activeElement.dataset&&document.activeElement.dataset.k)return;if($(".fp.open"))return;renderSettings();bar()};
 
 /* ───────── applying settings (batterytelemetry: link) ───────── */
 let applyId=0,applying=null;

@@ -54,6 +54,7 @@ const BACKFILL_FIRST_MS: u32 = 120_000;
 const BACKFILL_EVERY_MS: u32 = 600_000;
 const ID_EXIT: usize = 99;
 const ID_HW_IMPORT: usize = 45;
+const ID_DAEMON_LOG: usize = 46;
 /// v2.5 battery-health menu: ID_HEALTH_BASE + index into settings::HEALTH_TESTS; ID_HEALTH_PAGE opens the Health page
 const ID_HEALTH_BASE: usize = 60;
 const ID_HEALTH_PAGE: usize = 69;
@@ -396,6 +397,41 @@ fn open_menu_admin(exe_dir: &Path) {
 }
 
 /// Opens config.ini (next to the program) in Notepad.  The daemon notices the saved file within ~1 s.
+/// v2.6.1: open one of the named places (dashboard "Open" / "Show in folder" buttons, tray Tools).  Folders open in
+/// Explorer; files open with their usual program, or with `select` Explorer opens the folder with the file selected.
+/// Paths that depend on config.ini come from `battery_telemetry.exe paths --get …` (same rules as the service).
+fn open_target(exe_dir: &Path, data_dir: &Path, name: &str, select: bool) {
+    use std::os::windows::process::CommandExt;
+    let get = |what: &str| -> Option<PathBuf> {
+        let o = std::process::Command::new(exe_dir.join("battery_telemetry.exe")).args(["paths", "--get", what]).creation_flags(0x0800_0000)
+            .stdin(std::process::Stdio::null()).output().ok()?;
+        let s = String::from_utf8_lossy(&o.stdout).trim().to_string();
+        (o.status.success() && !s.is_empty()).then(|| PathBuf::from(s))
+    };
+    let p: Option<PathBuf> = match name {
+        "logs" => Some(data_dir.to_path_buf()),
+        "daemon_log" => Some(data_dir.join("daemon.log")),
+        "alert_log" => Some(data_dir.join("ALERT.txt")),
+        "config" => { if !select { edit_config(exe_dir); return; } Some(exe_dir.join("config.ini")) }
+        "program" => Some(exe_dir.to_path_buf()),
+        "exports" => get("export"),
+        "archives" => get("archive"),
+        "ohm" => get("ohm"),
+        "view" => get("export").map(|e| e.join("view")),
+        "dashboard" => get("export").map(|e| e.join("dashboard.html")),
+        "backups" => Some(PathBuf::from(std::env::var("ProgramData").unwrap_or_else(|_| r"C:\ProgramData".into())).join("BatteryTelemetry").join("backups")),
+        _ => None,
+    };
+    let Some(p) = p else { return };
+    if select && p.is_file() {
+        let _ = std::process::Command::new("explorer.exe").raw_arg(format!("/select,\"{}\"", p.display())).spawn();
+    } else if p.exists() {
+        open(&p);
+    } else if let Some(parent) = p.parent().filter(|d| d.exists()) {
+        open(parent);
+    }
+}
+
 fn edit_config(exe_dir: &Path) {
     let ini = exe_dir.join("config.ini");
     unsafe {
@@ -492,6 +528,7 @@ fn show_menu() {
         let tm = CreatePopupMenu();
         add(tm, MF_STRING, ID_SETTINGS, "Settings");
         add(tm, MF_STRING, ID_LOGS, "Open data folder");
+        add(tm, MF_STRING, ID_DAEMON_LOG, "Open daemon.log (service log)");
         add(tm, MF_STRING, ID_EDIT_CONFIG, "Edit config.ini");
         add(tm, MF_STRING, ID_MENU_ADMIN, "Control menu (administrator)…");
         sep(tm);
@@ -541,6 +578,7 @@ fn show_menu() {
                 daemon_cmd(&exe_dir, &["plug-hold", &plug, ["auto", "on", "off"][mode]]);
             }
             ID_LOGS => open(&data_dir),
+            ID_DAEMON_LOG => open_target(&exe_dir, &data_dir, "daemon_log", false),
             ID_PAUSE30 => daemon_cmd(&exe_dir, &["keepon", "pause", "30"]),
             ID_PAUSE60 => daemon_cmd(&exe_dir, &["keepon", "pause", "60"]),
             ID_PAUSE240 => daemon_cmd(&exe_dir, &["keepon", "pause", "240"]),
@@ -689,6 +727,7 @@ fn apply_link(args: &[String]) -> bool {
             Ok(super::settings::Action::EditConfig) => edit_config(&exe_dir),
             Ok(super::settings::Action::OpenLogs) => open(&data_dir),
             Ok(super::settings::Action::PollNow) | Ok(super::settings::Action::Health(_)) | Ok(super::settings::Action::Telemetry(_)) => {}
+            Ok(super::settings::Action::Open(i, select)) => open_target(&exe_dir, &data_dir, super::settings::OPEN_TARGETS.get(i as usize).copied().unwrap_or(""), select),
             // v2.4 "Update history": regenerate the dashboard page (the page reloads itself a few seconds later)
             Ok(super::settings::Action::Rebuild) => {
                 use std::os::windows::process::CommandExt;

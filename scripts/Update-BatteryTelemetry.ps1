@@ -77,7 +77,7 @@ function Get-InstalledDir {
   return $null
 }
 
-# The programs print UTF-8; read their output as UTF-8 (otherwise ≤ ≥ • arrive as "Γëñ" "ΓÇó").
+# The programs print UTF-8; read their output as UTF-8 (otherwise symbols such as <= >= and bullets arrive garbled).
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
 
 function Invoke-Exe([string]$exe, [string[]]$a) {

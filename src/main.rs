@@ -30,6 +30,7 @@ mod export;
 mod health;
 mod hw;
 mod hwnative;
+mod fonts;
 mod history;
 mod keepon;
 mod maint;
@@ -490,7 +491,9 @@ fn cmd_paths(args: &[String]) -> i32 {
         ("tray", "Taskbar applet settings", tray, "per-user (APPDATA)".to_string()),
     ];
     if let Some(w) = flag_value(args, "--get") {
-        return match rows.iter().find(|r| r.0 == w) { Some(r) => { println!("{}", r.2.display()); 0 } None => { eprintln!("--get: choose config|log|archive|export|tray"); 2 } };
+        // v2.6.1: also the Open Hardware Monitor folder in effect (auto = the running OpenHardwareMonitor.exe)
+        if w == "ohm" { return match hw::ohm_dir(&cfg) { Some(p) => { println!("{}", p.display()); 0 } None => { eprintln!("Open Hardware Monitor folder not set and not running"); 1 } }; }
+        return match rows.iter().find(|r| r.0 == w) { Some(r) => { println!("{}", r.2.display()); 0 } None => { eprintln!("--get: choose config|log|archive|export|tray|ohm"); 2 } };
     }
     for (_, label, path, why) in &rows { println!("{label:<30} {}\n{:<30} (set by: {why})", path.display(), ""); }
     println!("\nChange them with: config.ini, environment variables BT_CONFIG / BT_LOG_DIR / BT_ARCHIVE_DIR / BT_EXPORT_DIR, or the flags --config / --log-dir / --archive-dir / --export-dir.");

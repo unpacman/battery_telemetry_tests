@@ -1,4 +1,4 @@
-# Developer guide (v2.6.1)
+# Developer guide (v2.6.2)
 
 ## 1. Layout
 `src/` Rust (one crate, two binaries: `battery_telemetry` = service+CLI, `battery_tray` = applet) · `assets/dashboard.html` single-file SPA (embedded with `include_str!`) · `config.ini` (template) · `tools/tuya_cloud.py` (optional cloud tool, shipped as is) · `scripts/` (menu, updater, packaging) · `tests/` (e2e suites, `tuya_mock.py` mock plug, `mock_tuya_cloud.py`, Windows SCM test) · `.github/workflows/ci.yml` (the only build: Windows + Linux runners).

@@ -98,13 +98,42 @@ impl Level {
 pub fn init(dir: &std::path::Path, console: bool, debug: bool) {
     let _ = std::fs::create_dir_all(dir);
     let path = dir.join("daemon.log");
+    // v2.6.1: logs written before 2.6.1 have no byte-order mark; a single damaged block (crash on a failing disk)
+    // then makes editors fall back to a legacy code page for the WHOLE file (≤ shows as "â‰¤").  Start a fresh log
+    // instead: the old one is kept as daemon.log.1 (normal rotation).
+    let has_bom = { use std::io::Read; let mut h = [0u8; 3]; std::fs::File::open(&path).and_then(|mut f| f.read_exact(&mut h)).map(|_| h == [0xEF, 0xBB, 0xBF]).unwrap_or(false) };
+    if !has_bom && std::fs::metadata(&path).map(|m| m.len() > 0).unwrap_or(false) {
+        for n in (1..KEEP).rev() { let _ = std::fs::rename(path.with_extension(format!("log.{n}")), path.with_extension(format!("log.{}", n + 1))); }
+        let _ = std::fs::rename(&path, path.with_extension("log.1"));
+    }
     let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-    let file = OpenOptions::new().create(true).append(true).open(&path).ok();
+    let mut file = OpenOptions::new().create(true).append(true).open(&path).ok();
+    // v2.6.1: a new log starts with the UTF-8 byte-order mark, so every editor (including older Notepad) shows
+    // symbols such as ≤ ≥ ⚠ — correctly instead of guessing a legacy code page
+    let mut size = size;
+    if size == 0 { if let Some(f) = file.as_mut() { use std::io::Write; if f.write_all(b"\xEF\xBB\xBF").is_ok() { size = 3; } } }
+    let damaged = size > 3 && tail_damaged(&path);
     if ASYNC.get().is_some() { flush(std::time::Duration::from_secs(2)); } // re-init (fallback folder): drain the old file first
     *LOGGER.lock().unwrap_or_else(|e| e.into_inner()) = Some(Inner { path, file, size, console, debug });
     CONSOLE.store(console, Ordering::Relaxed);
     DEBUG.store(debug, Ordering::Relaxed);
     INITED.store(true, Ordering::Relaxed);
+    if damaged { crate::log_warn!("The end of daemon.log before this start contains unreadable bytes (an unclean shutdown or a disk problem wrote garbage there); the log continues normally from here."); }
+}
+
+/// Unreadable bytes near the end of the log (NULs or invalid UTF-8): left behind by a crash on a failing disk.
+fn tail_damaged(path: &std::path::Path) -> bool {
+    use std::io::{Read, Seek, SeekFrom};
+    let Ok(mut f) = std::fs::File::open(path) else { return false };
+    let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+    let take = len.min(16 * 1024);
+    if f.seek(SeekFrom::Start(len - take)).is_err() { return false; }
+    let mut b = vec![0u8; take as usize];
+    if f.read_exact(&mut b).is_err() { return false; }
+    // start at a line boundary so a cut multi-byte character is not mistaken for damage
+    let start = if take < len { b.iter().position(|x| *x == b'\n').map(|i| i + 1).unwrap_or(0) } else { 0 };
+    let b = &b[start..];
+    b.contains(&0) || std::str::from_utf8(b).is_err()
 }
 
 pub fn set_debug(debug: bool) {
@@ -121,6 +150,7 @@ fn rotate(i: &mut Inner) {
     let _ = std::fs::rename(&i.path, i.path.with_extension("log.1"));
     i.file = OpenOptions::new().create(true).append(true).open(&i.path).ok();
     i.size = 0;
+    if let Some(f) = i.file.as_mut() { use std::io::Write; if f.write_all(b"\xEF\xBB\xBF").is_ok() { i.size = 3; } }
 }
 
 /// SECURITY (log injection): text that originates outside the process (device replies, file

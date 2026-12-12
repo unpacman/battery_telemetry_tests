@@ -1,4 +1,4 @@
-# Battery & Smart-Plug Telemetry — user guide (v2.6.1)
+# Battery & Smart-Plug Telemetry — user guide (v2.6.2)
 
 > **Updating from 2.x?** See section 0 below: double-click `Update.cmd` — backup, migration and automatic rollback included.
 
@@ -19,7 +19,7 @@ Windows 10 x64, nothing to install except the two programs in this folder. **No 
 What it does: logs battery + two Tuya plugs every 30 s · **smart charging** of plug 1 (charger ON at ≤ 15 %, OFF at ≥ 75 %, emergency ≤ 5 %, 60 s debounce) · **Always-On Socket** plug 2 (on by default; polled every 60 s, switched back ON in the same cycle if found OFF and re-checked 10 s later; reconnects with backoff when unreachable) · manual **hold ON / OFF** per plug · **battery health** (capacity history, degradation rate with confidence, projections with ranges, anomalies, optional checks) · live dashboard · quarterly 7-Zip archive of old months.
 
 ---
-## 0. Updating an existing installation (2.x → 2.6.1)
+## 0. Updating an existing installation (2.x → 2.6.2)
 
 About **5 minutes of your time**, one administrator prompt, no typing of commands.
 The monitoring service is stopped for roughly **10–30 seconds**; the plugs simply stay as they are during that time.
@@ -29,10 +29,10 @@ Everything is backed up first, and a failed update **puts the old version back b
 
 ### What you need
 
-* The release folder **`BatteryTelemetry_v2.6.1`** (from `BatteryTelemetry_v2.6.1.zip`, or your personal `BatteryTelemetry_v2.6.1_PERSONAL.zip`, which also carries your own settings).
+* The release folder **`BatteryTelemetry_v2.6.2`** (from `BatteryTelemetry_v2.6.2.zip`, or your personal `BatteryTelemetry_v2.6.2_PERSONAL.zip`, which also carries your own settings).
   Where to get it:
   * it was copied for you to `D:\Files\Test Bench\claude-sessions\my_claude_workshop\battery_telemetry_system\release\`, **or**
-  * GitHub → `unpacman/battery_telemetry_tests` → **Releases** → `v2.6.1` → `BatteryTelemetry_v2.6.1.zip` (public zip: placeholders instead of your plug keys).
+  * GitHub → `unpacman/battery_telemetry_tests` → **Releases** → `v2.6.1` → `BatteryTelemetry_v2.6.2.zip` (public zip: placeholders instead of your plug keys).
 * Administrator rights (Windows asks once).
 * Nothing else: no Python, no compiler, no command line.
 
@@ -52,7 +52,7 @@ Everything is backed up first, and a failed update **puts the old version back b
 ### Step by step
 
 1. **Unzip.** Right-click the zip → *Extract All…* → choose a normal folder, for example
-   `D:\Files\Tools\BatteryTelemetry_v2.6.1`. Do **not** extract it into `C:\Program Files\BatteryTelemetry` itself.
+   `D:\Files\Tools\BatteryTelemetry_v2.6.2`. Do **not** extract it into `C:\Program Files\BatteryTelemetry` itself.
 
 2. **Start the update.** Open the extracted folder and double-click **`Update.cmd`** and press **U**. Click **Yes** in the Windows prompt.
    *(If Windows SmartScreen says "Windows protected your PC": More info → Run anyway. The files are unsigned; step 3 of the
@@ -68,7 +68,7 @@ Everything is backed up first, and a failed update **puts the old version back b
 
 4. **Wait about a minute.** The window shows steps 4/9 … 9/9: backup → stop → copy → migrate → register and start →
    health check → taskbar icon. It ends with a green line:
-   `Updated 2.6.0 -> 2.6.1.  Backup kept at: C:\ProgramData\BatteryTelemetry\backups\…`
+   `Updated 2.6.1 -> 2.6.2.  Backup kept at: C:\ProgramData\BatteryTelemetry\backups\…`
    Press a key to close the window.
 
    If it ends in red with **"UPDATE FAILED … Rolling back automatically"**, the old version has been put back and started
@@ -80,7 +80,7 @@ Everything is backed up first, and a failed update **puts the old version back b
    *Step 8/9 may show the plugs as `online=False`: the health check runs seconds after the start, before the plugs have
    answered. They appear within a minute.*
 2. **Dashboard** (tray → *Open dashboard*): the row of five items on *Live* should all be green:
-   *Service running · v2.6.1*, *Network ready*, *Charging / On battery …*, ***Always-On Socket protected***, *Data recording OK*.
+   *Service running · v2.6.2*, *Network ready*, *Charging / On battery …*, ***Always-On Socket protected***, *Data recording OK*.
    Hover any item for an explanation.
 3. **Always-On Socket test** (optional, 1 minute): switch the Always-On Socket OFF with its own button or in the Smart Life app.
    Within its poll interval (60 s with your settings) the dashboard item turns amber *"Restoring the Always-On Socket"*

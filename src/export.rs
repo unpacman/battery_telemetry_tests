@@ -388,6 +388,12 @@ pub fn overview(cfg: &Config) -> Overview {
                     }
                 }
             }
+            // v2.6.1: a real gap (no reading for more than 3 polls) becomes an explicit empty row, so a chart never
+            // draws a line across it — averaged buckets would otherwise bridge gaps up to 3 buckets long ("ghost" traces)
+            if let Some(p) = prev { if r.ts.saturating_sub(p.ts) > gap && r.ts < full_from {
+                acc.flush(&mut out);
+                out.push(Row { ts: p.ts + 1, ..Row::default() });
+            } }
             prev = Some(*r);
             if r.ts >= full_from { acc.flush(&mut out); out.push(*r); } else { acc.push(r, bucket, &mut out); }
         }
@@ -455,8 +461,8 @@ fn page(hist: String, view: String, cfg: &Config, opts: &DashOpts) -> String {
         if cfg.battery_enabled { crate::battery::read_detail().filter(|d| d.full_mwh.is_some()) } else { None }.as_ref()).to_string();
     let exe_dir = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.to_path_buf())).unwrap_or_default();
     let boot = format!(
-        "{{\"history\":{},\"view\":{},\"cloud\":{},\"health\":{},\"hw\":{},\"hwinfo\":{},\"schema\":{},\"config\":{},\"liveUrl\":{},\"trayUrl\":{},\"healthUrl\":{},\"logDir\":{},\"exportDir\":{},\"exeDir\":{},\"tab\":{},\"version\":{}}}",
-        hist, view, cloud_json, health_json, crate::hw::dashboard_json(&cfg.log_dir, crate::timeutil::now_unix()), crate::hw::info_json(cfg), crate::settings::schema_json(), crate::live::Live::settings_snapshot(cfg),
+        "{{\"history\":{},\"view\":{},\"fonts\":{},\"cloud\":{},\"health\":{},\"hw\":{},\"hwinfo\":{},\"schema\":{},\"config\":{},\"liveUrl\":{},\"trayUrl\":{},\"healthUrl\":{},\"logDir\":{},\"exportDir\":{},\"exeDir\":{},\"tab\":{},\"version\":{}}}",
+        hist, view, serde_json::json!(crate::fonts::installed()), cloud_json, health_json, crate::hw::dashboard_json(&cfg.log_dir, crate::timeutil::now_unix()), crate::hw::info_json(cfg), crate::settings::schema_json(), crate::live::Live::settings_snapshot(cfg),
         serde_json::json!(file_url(&cfg.log_dir.join("live.js"))), serde_json::json!(file_url(&cfg.log_dir.join("control").join("tray_live.js"))), serde_json::json!(file_url(&cfg.log_dir.join(crate::health::REPORT_JS))),
         serde_json::json!(cfg.log_dir.display().to_string()), serde_json::json!(cfg.export_dir.display().to_string()),
         serde_json::json!(exe_dir.display().to_string()), serde_json::json!(opts.tab), serde_json::json!(env!("CARGO_PKG_VERSION")),
