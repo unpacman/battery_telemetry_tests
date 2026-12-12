@@ -392,7 +392,12 @@ pub fn overview(cfg: &Config) -> Overview {
             // draws a line across it — averaged buckets would otherwise bridge gaps up to 3 buckets long ("ghost" traces)
             if let Some(p) = prev { if r.ts.saturating_sub(p.ts) > gap && r.ts < full_from {
                 acc.flush(&mut out);
-                out.push(Row { ts: p.ts + 1, ..Row::default() });
+                // same states as the last reading (so switch events stay continuous), no values (so lines break)
+                let mut g = p;
+                g.ts = p.ts + 1;
+                g.have_batt = false;
+                for k in 0..2 { g.plug[k].p_dw = NA; g.plug[k].v_dv = NA; g.plug[k].i_ma = NA; }
+                out.push(g);
             } }
             prev = Some(*r);
             if r.ts >= full_from { acc.flush(&mut out); out.push(*r); } else { acc.push(r, bucket, &mut out); }

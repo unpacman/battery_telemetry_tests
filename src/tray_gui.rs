@@ -435,7 +435,10 @@ fn open_target(exe_dir: &Path, data_dir: &Path, name: &str, select: bool) {
 fn edit_config(exe_dir: &Path) {
     let ini = exe_dir.join("config.ini");
     unsafe {
-        let (verb, file, args) = (w("open"), w("notepad.exe"), w(&format!("\"{}\"", ini.display())));
+        // config.ini under C:\Program Files is writable by administrators only: Notepad opened normally could show the
+        // file but fail to save it ("Access denied").  Ask for elevation exactly when the file is not writable.
+        let writable = std::fs::OpenOptions::new().append(true).open(&ini).is_ok();
+        let (verb, file, args) = (w(if writable { "open" } else { "runas" }), w("notepad.exe"), w(&format!("\"{}\"", ini.display())));
         ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), file.as_ptr(), args.as_ptr(), std::ptr::null(), SW_SHOWNORMAL as i32);
     }
 }
