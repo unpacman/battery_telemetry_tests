@@ -93,6 +93,22 @@ jobs:
           $j = (& $e health json --config "$d/c.ini") | ConvertFrom-Json
           "health from fixture: trend $($j.trend.pct_per_year) %/yr, quality $($j.quality.score)"
           if ($j.series.Count -lt 90 -or $null -eq $j.trend.pct_per_year) { 'health analysis on Windows failed'; exit 1 }
+          # v2.6: the dashboard as built on Windows: real Windows paths in the page and the guide, per-run view folder,
+          # and screenshots (Edge headless) kept as an artifact so the rendering can be inspected
+          "[PATHS]`r`nexport_directory = $d\exports`r`n" | Add-Content "$d/c.ini"
+          & $e dashboard --no-open --config "$d/c.ini"; if ($LASTEXITCODE -ne 0) { exit 1 }
+          $h = Get-Content "$d\exports\dashboard.html" -Raw
+          $m = [regex]::Match($h, '"logDir":"([^"]*)".*?"exeDir":"([^"]*)"')
+          "logDir=$($m.Groups[1].Value) exeDir=$($m.Groups[2].Value)"
+          if ($m.Groups[1].Value -notmatch '^[A-Za-z]:\\\\' -or $m.Groups[2].Value -notmatch '^[A-Za-z]:\\\\') { 'dashboard paths are not Windows paths'; exit 1 }
+          if ($h -match '/home/|/tmp/') { 'sandbox-style path in the page'; exit 1 }
+          if (-not (Test-Path "$d\exports\view\session.txt")) { 'no view session'; exit 1 }
+          $edge = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          New-Item -ItemType Directory -Force shots | Out-Null
+          if ($edge) { foreach ($t in 'overview','data','health','settings') {
+            $u = 'file:///' + ("$d\exports\dashboard.html" -replace '\\','/') + "#$t"
+            & $edge --headless=new --disable-gpu --hide-scrollbars --window-size=1600,1300 --virtual-time-budget=4000 "--screenshot=$PWD\shots\win_$t.png" $u 2>$null | Out-Null } }
+          Get-ChildItem shots | Format-Table Name, Length
       - name: Package
         id: pkg
         shell: pwsh
@@ -103,6 +119,12 @@ jobs:
         with:
           name: package
           path: dist/*.zip
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-screenshots
+          path: shots/*.png
+          if-no-files-found: ignore
   windows-upgrade:
     needs: windows
     runs-on: windows-latest
@@ -172,7 +194,7 @@ jobs:
       - name: E2E suites (mocks on loopback)
         run: |
           set +e
-          for t in e2e_hw e2e_health e2e_alwayson e2e e2e_failsafe e2e_keepon e2e_hold e2e_net_isolation hostile_plug plug_enable e2e_fast e2e_resume e2e_rescue e2e_maint e2e_fallback e2e_backfill e2e_backfill_cli exporter_e2e menu_check dashboard_e2e; do
+          for t in e2e_hw e2e_view e2e_health e2e_alwayson e2e e2e_failsafe e2e_keepon e2e_hold e2e_net_isolation hostile_plug plug_enable e2e_fast e2e_resume e2e_rescue e2e_maint e2e_fallback e2e_backfill e2e_backfill_cli exporter_e2e menu_check dashboard_e2e; do
             echo "=== $t"
             timeout 900 python3 tests/$t.py > "e2e_$t.log" 2>&1; rc=$?
             grep -E "FAIL" "e2e_$t.log" | head -20
