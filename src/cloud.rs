@@ -66,7 +66,7 @@ fn clean_text(s: &str, max: usize) -> String {
     s.chars().filter(|c| !c.is_control()).take(max).collect::<String>().trim().to_string()
 }
 
-fn valid_ref(s: &str) -> bool {
+pub fn valid_ref(s: &str) -> bool {
     s.len() == 10 && s.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
 }
 
@@ -249,7 +249,7 @@ pub fn to_dashboard_json(devs: &[Dev], hourly_days: usize, max_events: usize) ->
             "totals": d.totals, "totalsLog": d.totals_log.iter().map(|(t, m, v)| json!([t, m, v])).collect::<Vec<_>>(),
             "monthly": series_to_json(&d.monthly), "daily": series_to_json(&d.daily), "hourly": series_to_json(&hourly),
             "events": d.events[ev_skip..].iter().map(|(t, c, v, u)| json!([t, c, v, u])).collect::<Vec<_>>(),
-            "eventsTotal": d.events.len() })
+            "eventsTotal": d.events.len(), "hourlyFrom": min_day, "hourlyDaysTotal": days.len() })
     }).collect();
     Value::Array(arr)
 }

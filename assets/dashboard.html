@@ -417,7 +417,7 @@ const VIEW=BOOT.view&&typeof BOOT.view==="object"?BOOT.view:null;
 const GAPMAX=OVM?Math.max(IV*3,OVM.bucket*3):TH?Math.max(IV*3,TH.bucket*3):IV*3;
 let FULLR=[];/* [t0,t1] ranges held at full resolution (loaded months) */
 function GAP(t){if(OVM){if(t>=OVM.full_from)return IV*3;for(const r of FULLR)if(t>=r[0]&&t<=r[1]+IV*3)return IV*3;return GAPMAX}return TH&&t<TH.before?GAPMAX:IV*3}
-const CL=BOOT.cloud||[], SCHEMA=BOOT.schema, SBY={};SCHEMA.forEach(s=>SBY[s.key]=s);
+let CL=BOOT.cloud||[];const  SCHEMA=BOOT.schema, SBY={};SCHEMA.forEach(s=>SBY[s.key]=s);
 const pad=n=>String(n).padStart(2,"0");
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmt=t=>{const d=new Date(t*1000);return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())+" "+pad(d.getHours())+":"+pad(d.getMinutes())+":"+pad(d.getSeconds())};
@@ -718,7 +718,7 @@ addEventListener("keydown",e=>{if(e.key==="Escape"){for(const c of charts)if(c._
 /* ───────── range chips ───────── */
 const RANGES=[["1h",3600],["6h",21600],["24h",86400],["7d",604800],["30d",2592000],["90d",7776000],["all",0]];
 /* ───────── v2.6 view loading: full-resolution months on demand ───────── */
-const VC={hist:{},hw:{}},VUSE={hist:[],hw:[]},VKEEP=5,VSPAN=62*86400;let VPEND={},VFAIL={},VREQ={};
+const VC={hist:{},hw:{},cloud:{}},VUSE={hist:[],hw:[],cloud:[]},VKEEP=5,VSPAN=62*86400;let VPEND={},VFAIL={},VREQ={};
 /* is every moment of w held at full resolution? */
 function fullIn(w){if(!OVM)return true;if(w[0]>=OVM.full_from)return true;let t=w[0];const R=FULLR.concat([[OVM.full_from,Infinity]]).sort((a,b)=>a[0]-b[0]);for(const r of R){if(r[0]>t+IV*3)return false;t=Math.max(t,r[1]);if(t>=w[1])return true}return t>=w[1]}
 /* plug energy in w (kWh): exact. Full-resolution data where loaded; otherwise whole days from the per-day table the page was
@@ -728,7 +728,7 @@ function kwhRange(n,w){const D=VIEW&&VIEW.daily;if(!D||!D.d||fullIn(w))return in
  const e=D["e"+n]||[];let s=0,a=null,b=null;D.d.forEach((k,i)=>{const d0=Date.parse(k+"T00:00:00")/1e3,d1=d0+86400;if(d0>=w[0]&&d1<=w[1]){s+=e[i]||0;if(a==null||d0<a)a=d0;if(b==null||d1>b)b=d1}});
  if(a==null)return integ(n,w[0],w[1]);return s+integ(n,w[0],a)+integ(n,b,w[1])}
 window.BT_VIEW=(sid,k,m,d)=>{if(VIEW&&sid===VIEW.sid&&VC[k])VC[k][m]=d};
-const vUrl=(k,m)=>VIEW.base+VIEW.sid+"_"+k+"_"+m.replace("-","_")+".js";
+const vUrl=(k,m)=>VIEW.base+VIEW.sid+"_"+k+"_"+(k==="cloud"?m:m.replace("-","_"))+".js";
 function vMonths(k,a,b){return((VIEW&&VIEW[k])||[]).filter(x=>x[2]>=a&&x[1]<=b).map(x=>x[0])}
 function vTouch(k,list){VUSE[k]=VUSE[k].filter(m=>!list.includes(m)).concat(list);while(VUSE[k].length>VKEEP){const m=VUSE[k].shift();delete VC[k][m]}}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -1475,7 +1475,9 @@ REFRESH.cloud=function(evOnly){
   $("#c-tot").innerHTML=Object.keys(d.totals||{}).length?'<table><tr><th>Metric</th><th'+tipA("Cumulative total as reported by the cloud since the device was added.")+'>Lifetime total</th></tr>'+Object.keys(d.totals).map(k=>'<tr><td>'+esc(metricName(k))+'</td><td>'+dec(d.totals[k],3)+'</td></tr>').join("")+'</table>':'<div class="empty">No lifetime totals imported.</div>'}
  const ec=$("#c-evc").value,q=($("#c-evs").value||"").toLowerCase();
  let ev=(d.events||[]).filter(e=>(!ec||e[1]===ec)&&e[0]>=w[0]&&e[0]<=w[1]&&(!q||(String(e[2])+" "+e[1]).toLowerCase().includes(q)));const tot=ev.length;ev=ev.slice(-500).reverse();
- $("#c-evn").textContent=th(tot)+" events"+(tot>500?" (newest 500 shown)":"")+(d.eventsTotal>(d.events||[]).length?" · the page holds the newest "+th(d.events.length)+" of "+th(d.eventsTotal)+" stored":"");
+ const part=d.eventsTotal>(d.events||[]).length||d.hourlyDaysTotal>Object.values(d.hourly||{}).reduce((s,x)=>Math.max(s,new Set(Object.keys(x).map(k=>k.slice(0,10))).size),0);
+ setHTML($("#c-evn"),esc(th(tot)+" events"+(tot>500?" (newest 500 shown; narrow the period or search to see others)":"")+(part?" · this page opened with the newest "+th((d.events||[]).length)+" of "+th(d.eventsTotal)+" events and hourly values of the last 60 days":""))+(part&&VIEW?' <button class="btn sm" id="c-full"'+tipA("Load every stored event and hourly value of this device for this dashboard session (prepared by the taskbar app; Windows may ask once to allow it).")+'>Load the full history</button>':""));
+ const fb=$("#c-full");if(fb)fb.onclick=async()=>{fb.disabled=true;fb.textContent="Loading…";const i=+$("#c-dev").value,ref=CL[i].ref;await vLoad("cloud",[ref]);if(VC.cloud[ref]){CL=CL.slice();CL[i]=VC.cloud[ref];toast("Full history of "+(CL[i].name||ref)+" loaded ✓","ok",3000);$("#c-dev").onchange()}else{fb.disabled=false;fb.textContent="Load the full history"}};
  $("#c-ev").innerHTML=ev.length?'<table><tr><th>Time</th><th>Event</th><th>Value</th></tr>'+ev.map(e=>'<tr><td>'+fmt(e[0])+'</td><td>'+esc(e[1])+'</td><td>'+esc(typeof e[2]==="boolean"?(e[2]?"ON":"OFF"):e[2])+' '+esc(e[3]||"")+'</td></tr>').join("")+'</table>':'<div class="empty">No events match.</div>'};
 
 /* ───────── EXPLORER ───────── */

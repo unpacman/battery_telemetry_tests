@@ -904,7 +904,8 @@ fn cmd_view(args: &[String]) -> i32 {
     let kind = flag_value(args, "--kind").unwrap_or_default();
     if export::view_session(&cfg).as_deref() != Some(sid.as_str()) { eprintln!("this dashboard page is out of date - reopen the dashboard"); return 2; }
     if !export::VIEW_KINDS.contains(&kind.as_str()) { eprintln!("unknown kind"); return 2; }
-    let months: Vec<String> = flag_value(args, "--months").unwrap_or_default().split(',').filter_map(export::norm_month).take(4).collect();
+    let months: Vec<String> = flag_value(args, "--months").unwrap_or_default().split(',')
+        .filter_map(|m| if kind == "cloud" { cloud::valid_ref(m).then(|| m.to_string()) } else { export::norm_month(m) }).take(4).collect();
     let mut rc = 0;
     for m in &months {
         match export::view_write(&cfg, &sid, &kind, m) { Ok(n) => println!("{kind} {m}: {n} records"), Err(e) => { eprintln!("{kind} {m}: {e}"); rc = 1; } }

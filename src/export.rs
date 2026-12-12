@@ -218,14 +218,14 @@ pub fn to_csv(rows: &[Row]) -> String {
 // Nothing in `view\` is kept: the next dashboard run, or the service after 24 h, removes it.
 
 pub const VIEW_DIR: &str = "view";
-pub const VIEW_KINDS: [&str; 2] = ["hist", "hw"];
+pub const VIEW_KINDS: [&str; 3] = ["hist", "hw", "cloud"];
 /// days at the newest end that the overview keeps at full resolution
 pub const OV_FULL_DAYS: u32 = 3;
 pub const OV_TARGET_ROWS: u64 = 40_000;
 
 pub fn view_dir(cfg: &Config) -> std::path::PathBuf { cfg.export_dir.join(VIEW_DIR) }
 
-fn is_view_file(n: &str) -> bool { n == "session.txt" || (n.ends_with(".js") && (n.contains("_hist_") || n.contains("_hw_"))) || n.ends_with(".js.part") }
+fn is_view_file(n: &str) -> bool { n == "session.txt" || (n.ends_with(".js") && (n.contains("_hist_") || n.contains("_hw_") || n.contains("_cloud_"))) || n.ends_with(".js.part") }
 
 /// Remove the files of earlier dashboard runs (only files this feature writes; anything else in the folder stays).
 pub fn view_clear(dir: &Path, older_than: Option<u32>) -> usize {
@@ -294,9 +294,16 @@ pub fn view_write(cfg: &Config, sid: &str, kind: &str, ym: &str) -> std::io::Res
     let (n, body) = match kind {
         "hist" => { let rows = load(&cfg.log_dir, &[ym.to_string()]); (rows.len(), cols_json(&rows)) }
         "hw" => { let (n, j) = crate::hw::month_json(&cfg.log_dir, ym); (n, j) }
+        // `ym` is a cloud device reference here: that device's complete history (every hourly value and event)
+        "cloud" => {
+            let devs: Vec<_> = crate::cloud::load_all(&cfg.log_dir).into_iter().filter(|d| d.id == ym).collect();
+            if devs.is_empty() { return Err(std::io::Error::new(std::io::ErrorKind::NotFound, "no such cloud device")); }
+            let j = crate::cloud::to_dashboard_json(&devs, usize::MAX, usize::MAX);
+            (devs[0].events.len(), j[0].to_string())
+        }
         _ => return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "unknown kind")),
     };
-    let js = format!("window.BT_VIEW&&window.BT_VIEW({},{},{},{});\n", serde_json::json!(sid), serde_json::json!(kind), serde_json::json!(ym.replace('_', "-")), body.replace('<', "\\u003c"));
+    let js = format!("window.BT_VIEW&&window.BT_VIEW({},{},{},{});\n", serde_json::json!(sid), serde_json::json!(kind), serde_json::json!(if kind == "cloud" { ym.to_string() } else { ym.replace('_', "-") }), body.replace('<', "\\u003c"));
     let path = dir.join(view_file(sid, kind, ym));
     let part = path.with_extension("js.part");
     std::fs::write(&part, js)?;

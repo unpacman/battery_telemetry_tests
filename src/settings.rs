@@ -243,8 +243,10 @@ pub fn parse_view(url: &str) -> Option<Result<(String, String, Vec<String>), Str
         }
     }
     if sid.len() != 16 || !sid.bytes().all(|b| b.is_ascii_hexdigit()) { return Some(Err("bad session".into())); }
-    if kind != "hist" && kind != "hw" { return Some(Err("bad kind".into())); }
-    let ok = |m: &str| m.len() == 7 && m.as_bytes()[4] == b'-' && m[..4].parse::<u32>().map_or(false, |y| (2000..2200).contains(&y)) && m[5..].parse::<u32>().map_or(false, |x| (1..=12).contains(&x));
+    if kind != "hist" && kind != "hw" && kind != "cloud" { return Some(Err("bad kind".into())); }
+    let month = |m: &str| m.len() == 7 && m.as_bytes()[4] == b'-' && m[..4].parse::<u32>().map_or(false, |y| (2000..2200).contains(&y)) && m[5..].parse::<u32>().map_or(false, |x| (1..=12).contains(&x));
+    // cloud: a device reference (10 lowercase hex characters) instead of a month
+    let ok = |m: &str| if kind == "cloud" { m.len() == 10 && m.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) } else { month(m) };
     if months.is_empty() || months.len() > 4 || !months.iter().all(|m| ok(m)) { return Some(Err("bad months".into())); }
     Some(Ok((sid.to_ascii_lowercase(), kind, months)))
 }
@@ -402,6 +404,8 @@ mod tests {
                     "batterytelemetry://view?s=0123456789abcdef&k=hist&m=..\\x", "batterytelemetry://view?s=0123456789abcdef&k=hist&m=2026-10&x=1"] {
             assert!(parse_view(bad).unwrap().is_err(), "{bad}");
         }
+        assert!(parse_view("batterytelemetry://view?s=0123456789abcdef&k=cloud&m=0a1b2c3d4e").unwrap().is_ok());
+        assert!(parse_view("batterytelemetry://view?s=0123456789abcdef&k=cloud&m=2026-10").unwrap().is_err());
         assert!(parse_view("batterytelemetry://apply?n=1").is_none());
     }
 }
